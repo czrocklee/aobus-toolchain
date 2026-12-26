@@ -1,0 +1,4 @@
+exports_files(
+    ["source_tools.bzl"],
+    visibility = ["//visibility:private"],
+)

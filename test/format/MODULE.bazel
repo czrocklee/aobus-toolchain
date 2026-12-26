@@ -1,0 +1,3 @@
+module(name = "format_consumer")
+
+bazel_dep(name = "aobus_toolchain")

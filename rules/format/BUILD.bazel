@@ -1,0 +1,12 @@
+exports_files([
+    ".clang-format",
+    "defs.bzl",
+    "prettier.json",
+    "ruff.toml",
+    "tools.bzl",
+])
+
+exports_files(
+    ["format.py.in"],
+    visibility = ["//visibility:private"],
+)

@@ -5,7 +5,12 @@ in
 pkgs.mkShell {
   packages = [
     pkgs.bazel_9
+    pkgs.buildifier
+    pkgs.nixfmt
+    pkgs.prettier
     pkgs.python3
+    pkgs.ruff
+    pkgs.shfmt
     llvm.clang
     llvm.clang-unwrapped
     llvm.clang-unwrapped.dev

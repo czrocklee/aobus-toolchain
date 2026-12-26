@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TEST = "@TEST@"
+MANIFEST = "@MANIFEST@"
+
+
+def arguments(tool, config, check):
+    if tool == "clang-format":
+        mode = ["--dry-run", "--Werror"] if check else ["-i"]
+        return [f"--style=file:{config}", *mode]
+    if tool == "ruff":
+        mode = ["--check"] if check else []
+        return [
+            "format",
+            "--no-cache",
+            "--no-force-exclude",
+            "--no-respect-gitignore",
+            "--config",
+            config,
+            *mode,
+        ]
+    if tool == "buildifier":
+        return [
+            f"-config={config or 'off'}",
+            "-lint=off",
+            "-mode=check" if check else "-mode=fix",
+        ]
+    if tool == "prettier":
+        return [
+            "--config",
+            config,
+            "--no-editorconfig",
+            "--with-node-modules",
+            "--check" if check else "--write",
+        ]
+    if tool == "nixfmt":
+        return ["--check"] if check else []
+    if tool == "shfmt":
+        return ["-i", "2", "-d" if check else "-w"]
+    sys.exit(f"Unknown formatter: {tool}")
+
+
+def stage_prettier(config, style):
+    # Prettier matches overrides relative to the config, not the process cwd.
+    style.parent.mkdir(parents=True, exist_ok=True)
+    if not style.exists():
+        return shutil.copyfile(config, style)
+    data = config.read_bytes()
+    if style.is_file() and style.read_bytes() == data:
+        return style
+
+    # An external config can share a name with a selected workspace file.
+    if config.name == "package.json":
+        options = json.loads(data).get("prettier")
+        if not isinstance(options, dict):
+            sys.exit("Expected a self-contained prettier object in package.json")
+        data = json.dumps(options).encode()
+    with tempfile.NamedTemporaryFile(
+        dir=style.parent, suffix=style.suffix, delete=False
+    ) as copy:
+        copy.write(data)
+        return Path(copy.name)
+
+
+def staged_command(tool, job, root, directory, check):
+    if "ignore" in job:
+        name = ".clang-format-ignore" if tool == "clang-format" else ".prettierignore"
+        shutil.copyfile(root / job["ignore"], directory / name)
+    elif tool == "clang-format":
+        # Stop clang-format looking for ignore files above the staging directory.
+        (directory / ".clang-format-ignore").touch()
+    config = root / job["config"] if "config" in job else None
+    if tool == "prettier":
+        config = stage_prettier(config, directory / job["style_path"])
+    return [root / job["tool"], *arguments(tool, config, check)]
+
+
+def run(command, files, directory):
+    failed = False
+    for start in range(0, len(files), 100):
+        paths = ["./" + name for name in files[start : start + 100]]
+        result = subprocess.run([*command, *paths], cwd=directory, check=False)
+        failed |= result.returncode != 0
+    return failed
+
+
+def workspace_file(workspace, name):
+    path = workspace / name
+    if not path.is_file() or path.resolve() != path or path.stat().st_nlink != 1:
+        sys.exit(f"Expected a regular workspace file without links: {name}")
+    return path
+
+
+def update_source(workspace, name, original, *, replacement=None):
+    # Read and write through the same open file so an editor's rename cannot
+    # redirect the write to a new version after the comparison.
+    try:
+        path = workspace_file(workspace, name)
+        with path.open("r+b") as source:
+            if source.read() != original:
+                sys.exit(f"File changed during formatting: {name}")
+            if replacement is not None:
+                source.seek(0)
+                source.write(replacement)
+                source.truncate()
+    except OSError as error:
+        sys.exit(f"Cannot update {name}: {error.strerror}")
+
+
+def set_runfiles():
+    # Manifest-only runs can still have an empty workspace directory.
+    directory = Path(__file__ + ".runfiles")
+    manifest = Path(__file__ + ".runfiles_manifest")
+    for key in ("RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "RUNFILES_MANIFEST_ONLY"):
+        os.environ.pop(key, None)
+    if (directory / "@RUNFILE@").is_file():
+        os.environ["RUNFILES_DIR"] = str(directory)
+    if manifest.is_file():
+        os.environ["RUNFILES_MANIFEST_FILE"] = str(manifest)
+        if "RUNFILES_DIR" not in os.environ:
+            os.environ["RUNFILES_MANIFEST_ONLY"] = "1"
+
+
+def main():
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit("Usage: bazel run <target> [-- --check]")
+    check = TEST or bool(sys.argv[1:])
+    if TEST:
+        root = workspace = Path.cwd()
+    else:
+        root = Path(os.environ["BUILD_EXECROOT"])
+        workspace = Path(os.environ["BUILD_WORKSPACE_DIRECTORY"]).resolve()
+        set_runfiles()
+    jobs = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+    # The standalone clang_format rule honors native per-directory ignore files.
+    clang = jobs.get("clang-format")
+    if clang and "tool" not in clang:
+        for name in clang["files"]:
+            workspace_file(workspace, name)
+        executable = shutil.which("clang-format")
+        if not executable:
+            sys.exit("Missing clang-format on PATH")
+        flags = arguments("clang-format", root / clang["config"], check)
+        return run([executable, *flags], clang["files"], workspace)
+
+    # Tests receive symlink runfiles. Give both modes the same regular files
+    # without ambient workspace settings, and only publish successful edits.
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        originals = {}
+        files = (name for job in jobs.values() for name in job["files"])
+        for name in files:
+            source = workspace / name if TEST else workspace_file(workspace, name)
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if check:
+                shutil.copyfile(source, target)
+            else:
+                originals[name] = source.read_bytes()
+                target.write_bytes(originals[name])
+        failed = False
+        for tool, job in jobs.items():
+            command = staged_command(tool, job, root, directory, check)
+            failed |= run(command, job["files"], directory)
+        if check or failed:
+            return failed
+
+        # Reject known conflicts before publishing anything, then recheck each
+        # file in case it was saved while earlier edits were being written.
+        edits = {}
+        for name, original in originals.items():
+            formatted = (directory / name).read_bytes()
+            if formatted != original:
+                update_source(workspace, name, original)
+                edits[name] = formatted
+        for name, formatted in edits.items():
+            update_source(workspace, name, originals[name], replacement=formatted)
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())

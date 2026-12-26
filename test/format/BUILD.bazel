@@ -1,0 +1,100 @@
+load("@aobus_toolchain//rules/format:defs.bzl", "clang_format", "format")
+load(":driver.bzl", "shell_driver")
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "example.cpp",
+        "sub/with space.h",
+    ],
+)
+
+clang_format(
+    name = "format",
+    srcs = [":sources"],
+    config = None,
+    tags = None,
+)
+
+clang_format(
+    name = "custom",
+    srcs = ["example.cpp"],
+    config = ":project.yaml",
+)
+
+genrule(
+    name = "generate",
+    srcs = ["example.cpp"],
+    outs = ["generated.cpp"],
+    cmd = "cp $< $@",
+)
+
+clang_format(
+    name = "invalid",
+    srcs = [":generate"],
+)
+
+clang_format(
+    name = "wrong_type",
+    srcs = ["example.py"],
+)
+
+format(
+    name = "generated",
+    srcs = [":generate"],
+    formatters = ["clang-format"],
+    tags = ["manual"],
+)
+
+format(
+    name = "unmatched",
+    srcs = ["example.py"],
+    formatters = ["clang-format"],
+)
+
+format(
+    name = "cpp_only",
+    timeout = "moderate",
+    srcs = [
+        "example.py",
+        ":sources",
+    ],
+    clang_config = None,
+    formatters = ["clang-format"],
+    tags = None,
+    tools = None,
+)
+
+shell_driver(
+    name = "shell_tool",
+    tool = "shell-tool",
+)
+
+format(
+    name = "mixed",
+    srcs = [
+        "docs/sub/child.json",
+        "example.bzl",
+        "example.json",
+        "example.mm",
+        "example.nix",
+        "example.py",
+        "example.sh",
+        "sub/ignored.def",
+        "sub/ignored.json",
+    ],
+    buildifier_config = ":buildifier.json",
+    clang_ignore = ":ignored",
+    formatters = [
+        "clang-format",
+        "ruff",
+        "buildifier",
+        "prettier",
+        "nixfmt",
+        "shfmt",
+    ],
+    prettier_config = ":docs/style.json",
+    prettier_ignore = ":ignored",
+    ruff_config = ":ruff.toml",
+    tools = {"shfmt": ":shell_tool"},
+)

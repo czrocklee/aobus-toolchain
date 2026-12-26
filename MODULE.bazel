@@ -15,3 +15,35 @@ http_archive(
 llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
 
 llvm_sdk(name = "local_llvm_sdk")
+
+local_tool = use_repo_rule("//rules/private:source_tools.bzl", "local_tool")
+
+local_tool(
+    name = "format_buildifier",
+    tool = "buildifier",
+)
+
+local_tool(
+    name = "format_clang_format",
+    tool = "clang-format",
+)
+
+local_tool(
+    name = "format_nixfmt",
+    tool = "nixfmt",
+)
+
+local_tool(
+    name = "format_prettier",
+    tool = "prettier",
+)
+
+local_tool(
+    name = "format_ruff",
+    tool = "ruff",
+)
+
+local_tool(
+    name = "format_shfmt",
+    tool = "shfmt",
+)

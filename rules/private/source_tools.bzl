@@ -1,6 +1,6 @@
 """Host discovery and source selection for the rules module."""
 
-visibility(["//", "//rules/format"])
+visibility(["//", "//rules/format", "//rules/lint"])
 
 _SHELL = ["sh", "bash", "bats"]
 FORMAT_EXTENSIONS = {
@@ -10,6 +10,13 @@ FORMAT_EXTENSIONS = {
     "prettier": ["md", "mdx", "json", "jsonc", "yaml", "yml", "css", "scss", "less", "html", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
     "ruff": ["py", "pyi"],
     "shfmt": _SHELL,
+}
+
+LINT_EXTENSIONS = {
+    "actionlint": ["yaml", "yml"],
+    "buildifier": FORMAT_EXTENSIONS["buildifier"],
+    "ruff": FORMAT_EXTENSIONS["ruff"],
+    "shellcheck": _SHELL,
 }
 
 def source_files(srcs, tool, extensions, strict = False):
@@ -62,7 +69,7 @@ def single_file(target, tool = None):
     return outputs[0]
 
 def host_tool(tool):
-    """Use the configured repository for each source tool."""
+    """Use the same repository for tools that support both formatting and linting."""
     prefix = "format_" if tool in FORMAT_EXTENSIONS else ""
     return Label("@%s%s//:tool" % (prefix, tool.replace("-", "_")))
 

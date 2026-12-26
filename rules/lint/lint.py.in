@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+MANIFEST = "@MANIFEST@"
+
+
+def arguments(linter, config):
+    if linter == "ruff":
+        return [
+            "check",
+            "--no-cache",
+            "--no-fix",
+            "--no-fix-only",
+            "--no-force-exclude",
+            "--no-respect-gitignore",
+            *(["--config", config] if config else ["--isolated"]),
+        ]
+    if linter == "shellcheck":
+        return [
+            f"--rcfile={config}" if config else "--norc",
+            "--source-path=.:SCRIPTDIR",
+        ]
+    if linter == "buildifier":
+        # Check mode also fails on formatting differences; this mode prints
+        # those to stdout and reports actual lint diagnostics on stderr.
+        return [
+            f"-config={config or 'off'}",
+            "-mode=print_if_changed",
+            "-lint=warn",
+            "-format=",
+        ]
+    if linter == "actionlint":
+        flags = ["-shellcheck=", "-pyflakes="]
+        if config:
+            flags.append(f"-config-file={config}")
+        return flags
+    sys.exit(f"Unknown linter: {linter}")
+
+
+def workflow_tempdir():
+    # Actionlint walks up to a Git checkout even with an explicit config.
+    for base in (Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()):
+        if not any((path / ".git").exists() for path in (base, *base.parents)):
+            return base
+    sys.exit("Actionlint needs a temporary directory outside a Git checkout")
+
+
+def main():
+    if sys.argv[1:]:
+        sys.exit("Lint tests do not accept arguments")
+    root = Path.cwd()
+    job = json.loads(Path(MANIFEST).read_text(encoding="utf-8"))
+    linter = job["linter"]
+    config = root / job["config"] if job["config"] else None
+    command = [root / job["tool"], *arguments(linter, config), "--"]
+    files = job["files"]
+    parent = workflow_tempdir() if linter == "actionlint" else None
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
+        for name in files:
+            target = Path(tmp) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Preserve executable bits for Ruff's shebang checks.
+            shutil.copy(root / name, target)
+        if linter == "ruff":
+            os.environ.pop("RUFF_OUTPUT_FILE", None)
+        elif linter == "shellcheck":
+            os.environ.pop("SHELLCHECK_OPTS", None)
+        if linter == "buildifier":
+            # Anchor // loads to the staged sources, not an enclosing workspace.
+            if "MODULE.bazel" not in files:
+                (Path(tmp) / "MODULE.bazel").touch()
+            failed = False
+            for name in files:
+                result = subprocess.run(
+                    [*command, name],
+                    cwd=tmp,
+                    stdout=subprocess.DEVNULL,
+                    check=False,
+                )
+                failed |= result.returncode != 0
+            return failed
+        # Keep paths workspace-relative for Actionlint's exact config matches.
+        # ShellCheck resolves sourced files against the complete argument list.
+        return subprocess.run([*command, *files], cwd=tmp, check=False).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

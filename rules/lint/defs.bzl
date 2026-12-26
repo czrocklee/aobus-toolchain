@@ -1,0 +1,124 @@
+"""Opt-in, independently cached source lint tests."""
+
+load("//rules/private:source_tools.bzl", "LINT_EXTENSIONS", "host_tool", "single_file", "source_files")
+
+def _lint_impl(ctx):
+    name = ctx.attr.linter
+    sources = source_files(ctx.files.srcs, name, LINT_EXTENSIONS[name])
+    for src in ctx.files.shellcheck_srcs:
+        if not src.is_source or src.short_path.startswith("../"):
+            fail("Expected a local ShellCheck source, got " + src.short_path)
+        sources[src.short_path] = src
+
+    launcher = ctx.actions.declare_file(ctx.label.name)
+    if not sources:
+        ctx.actions.write(launcher, "#!/bin/sh\nexit 0\n", is_executable = True)
+        return [DefaultInfo(executable = launcher)]
+
+    tool = single_file(ctx.attr.tool, name)
+    inputs = [tool] + sources.values()
+    if ctx.file.config:
+        inputs.append(ctx.file.config)
+    manifest = ctx.actions.declare_file(ctx.label.name + ".lint-manifest")
+    ctx.actions.write(manifest, json.encode({
+        "config": ctx.file.config.short_path if ctx.file.config else None,
+        "files": sorted(sources),
+        "linter": name,
+        "tool": tool.short_path,
+    }))
+    ctx.actions.expand_template(
+        template = ctx.file._launcher,
+        output = launcher,
+        substitutions = {'"@MANIFEST@"': repr(manifest.short_path)},
+        is_executable = True,
+    )
+    return [DefaultInfo(
+        executable = launcher,
+        runfiles = ctx.runfiles(files = [manifest] + inputs).merge(ctx.attr.tool[DefaultInfo].default_runfiles),
+    )]
+
+_lint_test = rule(
+    implementation = _lint_impl,
+    test = True,
+    attrs = {
+        "config": attr.label(allow_single_file = True),
+        "linter": attr.string(mandatory = True, values = LINT_EXTENSIONS.keys()),
+        "shellcheck_srcs": attr.label_list(allow_files = True),
+        "srcs": attr.label_list(mandatory = True, allow_files = True, allow_empty = False),
+        "tool": attr.label(mandatory = True, allow_files = True, cfg = "exec"),
+        "_launcher": attr.label(default = "//rules/lint:lint.py.in", allow_single_file = True),
+    },
+)
+
+def lint(
+        name,
+        srcs,
+        linters,
+        tools = None,
+        ruff_config = None,
+        shellcheck_config = None,
+        buildifier_config = None,
+        actionlint_config = None,
+        shellcheck_srcs = [],
+        tags = None,
+        visibility = None,
+        timeout = None):
+    """Declare a test suite with one read-only test per selected linter.
+
+    Args:
+        name: Test suite name. Individual tests are named <name>_<linter>.
+        srcs: Local sources and filegroups, filtered by linter.
+        linters: Nonempty list of distinct linter names.
+        tools: Optional linter name to executable label overrides.
+        ruff_config: Ruff TOML configuration.
+        shellcheck_config: ShellCheck rc file.
+        buildifier_config: Buildifier JSON configuration.
+        actionlint_config: Actionlint YAML configuration.
+        shellcheck_srcs: Additional local files for ShellCheck to check regardless of extension.
+        tags: Tags for the tests. The suite inherits manual.
+        visibility: Visibility of the suite and checks.
+        timeout: Bazel timeout category for each check. Defaults to short.
+    """
+    if not linters or len({tool: True for tool in linters}) != len(linters):
+        fail("Expected a nonempty list of distinct linters")
+    configs = {
+        "actionlint": actionlint_config,
+        "buildifier": buildifier_config,
+        "ruff": ruff_config,
+        "shellcheck": shellcheck_config,
+    }
+    tools = tools or {}
+    for tool in tools:
+        if tool not in linters:
+            fail("Tool override for disabled linter: " + tool)
+    for tool, config in configs.items():
+        if config != None and tool not in linters:
+            fail("Config override for disabled linter: " + tool)
+    if shellcheck_srcs and "shellcheck" not in linters:
+        fail("shellcheck_srcs requires shellcheck")
+
+    checks = []
+    tags = tags or []
+    for tool in linters:
+        if tool not in LINT_EXTENSIONS:
+            fail("Unknown linter: " + tool)
+        check = name + "_" + tool
+        checks.append(":" + check)
+        _lint_test(
+            name = check,
+            srcs = srcs,
+            linter = tool,
+            tool = tools.get(tool, host_tool(tool)),
+            config = configs[tool],
+            shellcheck_srcs = shellcheck_srcs if tool == "shellcheck" else [],
+            size = "small",
+            timeout = timeout,
+            tags = tags,
+            visibility = visibility,
+        )
+    native.test_suite(
+        name = name,
+        tests = checks,
+        tags = ["manual"] if "manual" in tags else [],
+        visibility = visibility,
+    )

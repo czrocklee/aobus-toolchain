@@ -1,0 +1,6 @@
+exports_files(["defs.bzl"])
+
+exports_files(
+    ["lint.py.in"],
+    visibility = ["//visibility:private"],
+)

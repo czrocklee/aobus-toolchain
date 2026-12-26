@@ -1,0 +1,14 @@
+module(name = "lint_consumer")
+
+bazel_dep(name = "aobus_toolchain")
+
+local_formatter = use_repo_rule("@aobus_toolchain//rules/format:tools.bzl", "local_formatter")
+
+local_formatter(name = "format_lint_foo")
+
+local_formatter(name = "lint_foo")
+
+local_formatter(
+    name = "custom",
+    tool = "lint_foo",
+)

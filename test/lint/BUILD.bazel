@@ -1,0 +1,79 @@
+load("@aobus_toolchain//rules/lint:defs.bzl", "lint")
+load(":driver.bzl", "shell_driver")
+
+shell_driver(
+    name = "driver",
+    tool = "shell-tool",
+)
+
+lint(
+    name = "lint",
+    srcs = [
+        ".github/workflows/check.yaml",
+        ".github/workflows/check.yml",
+        ".github/workflows/except.yml",
+        ".github/workflows/nested/ignored.yml",
+        "BUILD",
+        "WORKSPACE",
+        "command.py",
+        "docs/.github/workflows/ignored.yaml",
+        "example.bash",
+        "example.bats",
+        "example.bazel",
+        "example.bzl",
+        "example.py",
+        "example.pyi",
+        "example.sh",
+        "ignored.txt",
+        "ignored.yaml",
+        "lib/caller.sh",
+    ],
+    actionlint_config = ":runners.yaml",
+    buildifier_config = ":warnings.json",
+    linters = [
+        "ruff",
+        "shellcheck",
+        "buildifier",
+        "actionlint",
+    ],
+    ruff_config = ":imports.toml",
+    shellcheck_config = ":shell.rc",
+    shellcheck_srcs = ["lib/helper"],
+    tools = {"shellcheck": ":driver"},
+)
+
+lint(
+    name = "selected",
+    srcs = [
+        "//api:defs.bzl",
+        "//client:use.bzl",
+    ],
+    linters = [
+        "buildifier",
+        "shellcheck",
+    ],
+    shellcheck_srcs = ["lib/helper"],
+)
+
+lint(
+    name = "python_only",
+    srcs = ["example.py"],
+    linters = ["ruff"],
+    tools = None,
+)
+
+lint(
+    name = "unmatched",
+    srcs = ["ignored.yaml"],
+    linters = [
+        "actionlint",
+        "shellcheck",
+    ],
+)
+
+lint(
+    name = "custom",
+    srcs = ["example.py"],
+    linters = ["ruff"],
+    tools = {"ruff": ":custom-ruff"},
+)

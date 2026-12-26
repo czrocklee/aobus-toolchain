@@ -47,3 +47,13 @@ local_tool(
     name = "format_shfmt",
     tool = "shfmt",
 )
+
+local_tool(
+    name = "actionlint",
+    tool = "actionlint",
+)
+
+local_tool(
+    name = "shellcheck",
+    tool = "shellcheck",
+)

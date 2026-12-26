@@ -1,0 +1,12 @@
+load(":coverage.bzl", "lcov_merger")
+
+exports_files([
+    "defs.bzl",
+    "python.sh",
+])
+
+lcov_merger(
+    name = "lcov_merger",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

@@ -13,4 +13,5 @@ pkgs.mkShell {
   ];
   JAVA_HOME = "${pkgs.jdk21_headless}/lib/openjdk";
   CLANG_INCLUDE_DIR = "${llvm.clang-unwrapped.dev}/include";
+  TEST_SDK = import ./test/catch.nix pkgs;
 }

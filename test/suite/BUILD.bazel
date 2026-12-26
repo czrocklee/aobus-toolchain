@@ -1,0 +1,57 @@
+load("@aobus_toolchain//rules/linux:cxx.bzl", "CXX26")
+load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
+load("@aobus_toolchain//rules/testing:defs.bzl", "python_process_test")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+linux_profile(
+    name = "profile",
+    build_setting_default = "default",
+)
+
+profiled(
+    cc_library,
+    name = "core",
+    srcs = ["value.cpp"],
+    hdrs = ["value.h"],
+    cxxopts = CXX26,
+    linkstatic = True,
+    profile = ":profile",
+)
+
+profiled(
+    cc_test,
+    name = "unit",
+    size = "small",
+    srcs = ["unit.cpp"],
+    cxxopts = CXX26,
+    profile = ":profile",
+    deps = [
+        ":core",
+        "@test_sdk//:catch2",
+    ],
+)
+
+profiled(
+    cc_binary,
+    name = "app",
+    srcs = ["app.cpp"],
+    cxxopts = CXX26,
+    profile = ":profile",
+    deps = [":core"],
+)
+
+python_process_test(
+    name = "integration",
+    size = "small",
+    args = [
+        "$(rootpath :app)",
+        "$(rootpath input.txt)",
+    ],
+    data = [
+        "input.txt",
+        ":app",
+    ],
+    script = "check.py",
+)

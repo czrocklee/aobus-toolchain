@@ -1,0 +1,12 @@
+module(name = "suite_consumer")
+
+bazel_dep(name = "rules_cc", version = "0.2.27")
+bazel_dep(name = "rules_java", version = "9.1.0")
+bazel_dep(name = "aobus_toolchain")
+
+linux_sdk = use_repo_rule("@aobus_toolchain//rules/linux:sdk.bzl", "linux_sdk")
+
+linux_sdk(
+    name = "test_sdk",
+    manifest_env = "TEST_SDK",
+)

@@ -1,6 +1,16 @@
 module(name = "aobus_toolchain")
 
 bazel_dep(name = "rules_cc", version = "0.2.27")
+bazel_dep(name = "rules_shell", version = "0.6.1")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "coverage_tools",
+    build_file_content = 'exports_files(["all_lcov_merger_tools_deploy.jar"])',
+    sha256 = "aab349130118497d86bc79e3f735f026d3c36e7d38529063e91da1c29cc2ea47",
+    urls = ["https://mirror.bazel.build/bazel_coverage_output_generator/releases/coverage_output_generator-v2.9.zip"],
+)
 
 llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
 

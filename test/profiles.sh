@@ -2,14 +2,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source test/reject.sh
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-bash test/prepare.sh "$work" profiles "$@"
-cd "$work/root"
+source test/fixture.sh
+prepare profiles "$@"
 
 build() {
-  bazel --batch --ignore_all_rc_files --output_base="$work/output" build \
+  fixture_bazel build \
     --lockfile_mode=error --repo_env="CC=$compiler" --repo_env="AR=$archiver" \
     --repo_env=PATH --action_env=PATH --features=-supports_start_end_lib "$@"
 }

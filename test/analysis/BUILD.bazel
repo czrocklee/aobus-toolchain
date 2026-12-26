@@ -63,9 +63,13 @@ genrule(
 
 genrule(
     name = "selected_header",
-    outs = ["selected.h"],
+    outs = [
+        "selected.h",
+        "second.h",
+    ],
     cmd = """if [ "$(COMPILATION_MODE)" = opt ]; then p=0; else p=nullptr; fi
-echo "int *ptr = $$p;" >$@""",
+echo "int *ptr = $$p;" >$(@D)/selected.h
+echo "int *other = $$p;" >$(@D)/second.h""",
 )
 
 cc_library(
@@ -159,13 +163,27 @@ shell_driver(
 clang_tidy(
     name = "builtin",
     config = "builtin.yaml",
-    headers = {"selected.h": "generated.c++"},
+    headers = {
+        "second.h": "generated.c++",
+        "selected.h": "generated.c++",
+    },
     host = ":wrapped_tidy",
     tags = None,
     targets = [
         ":core",
         ":optimized_core",
         ":optimized_generated",
+    ],
+)
+
+clang_tidy(
+    name = "ambiguous",
+    config = "builtin.yaml",
+    headers = {"unused.h": "core.cpp"},
+    host = ":wrapped_tidy",
+    targets = [
+        ":core",
+        ":optimized_core",
     ],
 )
 

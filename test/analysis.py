@@ -5,11 +5,10 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from consumer.check_probe import check_probe
-from fixture import prepare
+from fixture import prepare, workspace
 
 
 def actions(path):
@@ -209,11 +208,19 @@ def exercise(work):
     ]
     assert sorted(core_modes) == [False, True], core_modes
     reports = list((root / "bazel-bin/builtin").rglob("*.log"))
-    assert len(reports) == 4, reports
-    assert root / "bazel-bin/builtin/headers/selected.h.log" in reports, reports
+    assert len(reports) == 5, reports
+    for name in ("selected.h", "second.h"):
+        report = root / f"bazel-bin/builtin/headers/{name}.log"
+        assert name in report.read_text(), report
     assert sum(path.name.startswith("core.") for path in reports) == 2, reports
     for report in reports:
         assert "[modernize-use-nullptr]" in report.read_text(), report
+    bazel(
+        "build",
+        "--nobuild",
+        "//:ambiguous",
+        error="Expected one local header and one compile for",
+    )
     print(
         "Passed: GCC and Clang databases, ThinLTO replay, -nostdlibinc, host runfiles, "
         "multi-config sources and generated headers.",
@@ -375,5 +382,5 @@ def exercise(work):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run the analysis tests with Python assertions enabled")
-    with tempfile.TemporaryDirectory() as directory:
-        exercise(Path(directory))
+    with workspace() as work:
+        exercise(work)

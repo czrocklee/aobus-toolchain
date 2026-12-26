@@ -2,19 +2,16 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source test/reject.sh
+source test/fixture.sh
 rules=$PWD
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+prepare linux "$@"
 mkdir "$work/installed"
-bash test/prepare.sh "$work" linux "$@"
-cd "$work/root"
 
 compiler=$(command -v "${CC:-cc}")
 run() {
   local command=$1
   shift
-  bazel --batch --ignore_all_rc_files --output_base="$work/output" "$command" \
+  fixture_bazel "$command" \
     --lockfile_mode=error --repo_env="CC=$compiler" \
     --repo_env="NATIVE_SDK=$work/sdk.json" --repo_env=CLANG_INCLUDE_DIR=/missing \
     --repo_env=PATH --action_env=PATH "$@"
@@ -53,6 +50,7 @@ touch "$work/include/lib/detail/"{BUILD.bazel,hidden.h}
 expect_failure "SDK api.includes[0]: BUILD or BUILD.bazel in 'lib/detail'" run build //:app
 # Reuse the successful build's manifest path, but pass a file as an include root.
 reject_sdk "{\"api\":{\"includes\":[\"$work/include/probe.h\"]}}" 'Missing or invalid includes input for api'
+fixture_bazel shutdown
 mv "$work/output" "$work/offline"
 (cd "$work/installed" && env -i ./app)
 printf 'Passed: SDK graph, static and shared linking, installed runtime, test-only boundary, manifest reload.\n'

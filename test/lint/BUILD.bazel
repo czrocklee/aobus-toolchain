@@ -47,12 +47,16 @@ lint(
     srcs = [
         "//api:defs.bzl",
         "//client:use.bzl",
-    ],
+    ] + glob(
+        ["batch_*.bzl"],
+        allow_empty = True,
+    ),
     linters = [
         "buildifier",
         "shellcheck",
     ],
     shellcheck_srcs = ["lib/helper"],
+    tools = {"buildifier": ":count-buildifier"},
 )
 
 lint(

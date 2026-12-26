@@ -4,11 +4,10 @@ import os
 import shlex
 import shutil
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from fixture import prepare
+from fixture import prepare, workspace
 
 UNIT_CASES = ["negative input is invalid", "zero earns no points"]
 
@@ -179,5 +178,5 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run the suite with Python assertions enabled")
     for compiler in ["gcc", "clang"]:
-        with tempfile.TemporaryDirectory() as directory:
-            exercise(Path(directory), compiler, Path("dist/coverage"))
+        with workspace() as work:
+            exercise(work, compiler, Path("dist/coverage"))

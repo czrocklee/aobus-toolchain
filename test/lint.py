@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from fixture import prepare
+from fixture import prepare, workspace
 
 WORKFLOW = """on: push
 jobs:
@@ -87,7 +87,7 @@ select = ["I001", "EXE001"]
             ["BUILD", "WORKSPACE", "example.bazel", "example.bzl"],
             'filegroup( name = "x" )\n',
             'load(":foo.bzl", "foo")\n',
-            'Loaded symbol "foo" is unused',
+            'example.bzl:1: load: Loaded symbol "foo" is unused',
         ),
         "actionlint": (
             [".github/workflows/check.yml", ".github/workflows/check.yaml"],
@@ -131,6 +131,12 @@ select = ["I001", "EXE001"]
             assert f"{name}:" in log or f"{name} line " in log, log
             assert (root / name).read_bytes() == bad.encode(), name
             (root / name).write_text(good)
+        if tool == "buildifier":
+            assert "WARNINGS.md#load" in log and '"warnings":' not in log, log
+            (root / "example.bzl").write_text("x = ]\n")
+            log = check_invalidation(tool, "syntax error")
+            assert "example.bzl:1:" in log, log
+            (root / "example.bzl").write_text(good)
         bazel("test", "--test_output=errors", f"//:lint_{tool}")
 
     shell_config.write_text("")
@@ -141,6 +147,17 @@ select = ["I001", "EXE001"]
     shell_tool.write_text("#!/bin/sh\necho 'changed shellcheck' >&2\nexit 1\n")
     shell_tool.chmod(0o755)
     check_invalidation("shellcheck", "changed shellcheck")
+
+    # The configured path controls file type as well as diagnostic locations.
+    (root / "warnings.json").write_text('{"path": "virtual/BUILD.bazel"}\n')
+    bazel("test", "--test_output=errors", "//:lint_buildifier")
+    (root / "example.bzl").write_text('load(":foo.bzl", "foo")\n')
+    bazel(
+        "test",
+        "--test_output=errors",
+        "//:lint_buildifier",
+        error='virtual/BUILD.bazel:1: load: Loaded symbol "foo" is unused',
+    )
     print("Passed: lint diagnostics, source scope, configs and per-tool caching.")
 
 
@@ -164,6 +181,15 @@ load("//api:defs.bzl", "old")
 
 old()
 ''')
+    # Sort the caller into a second batch, separate from its loaded definition.
+    for index in range(100):
+        (root / f"batch_{index}.bzl").write_text('"""Batch input."""\n')
+    counter = root / "count-buildifier"
+    counter.write_text(
+        "#!/bin/sh\necho 'Buildifier batch' >&2\n"
+        f'exec {shlex.quote(shutil.which("buildifier"))} "$@"\n'
+    )
+    counter.chmod(0o755)
     (root / "lib/helper").write_text(SHELL)
     log = bazel(
         "test",
@@ -172,6 +198,7 @@ old()
         "//:selected",
         error="deprecated-function",
     )
+    assert log.count("Buildifier batch") == 2, log
     assert "FAIL: //:selected_buildifier " in log and "client/use.bzl:" in log, log
     assert "FAIL: //:selected_shellcheck " in log and "SC2086" in log, log
 
@@ -213,5 +240,5 @@ def check_selection(work, root, bazel):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run the lint tests with Python assertions enabled")
-    with tempfile.TemporaryDirectory() as directory:
-        exercise(Path(directory))
+    with workspace() as work:
+        exercise(work)

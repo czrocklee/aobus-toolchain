@@ -3,10 +3,9 @@
 import shlex
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
-from fixture import prepare
+from fixture import prepare, workspace
 
 
 def exercise(work):
@@ -302,10 +301,10 @@ def exercise_mixed(root, bazel):
     assert source.read_text() == original["example.mm"]
     assert (root / "example.py").read_text() == expected["example.py"]
     shell_tool.write_text(
-        '#!/bin/sh\necho edited > "$BUILD_WORKSPACE_DIRECTORY/example.py"\n'
+        '#!/bin/sh\necho "name = \'Eve\'" > "$BUILD_WORKSPACE_DIRECTORY/example.py"\n'
     )
     bazel("run", "//:mixed", error="File changed during formatting: example.py")
-    assert (root / "example.py").read_text() == "edited\n"
+    assert (root / "example.py").read_text() == "name = 'Eve'\n"
     assert source.read_text() == original["example.mm"]
     print("Passed: per-tool cache invalidation, failures and conflicting edits.")
 
@@ -313,5 +312,5 @@ def exercise_mixed(root, bazel):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run the format tests with Python assertions enabled")
-    with tempfile.TemporaryDirectory() as directory:
-        exercise(Path(directory))
+    with workspace() as work:
+        exercise(work)

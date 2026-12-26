@@ -27,13 +27,11 @@ def arguments(linter, config):
             "--source-path=.:SCRIPTDIR",
         ]
     if linter == "buildifier":
-        # Check mode also fails on formatting differences; this mode prints
-        # those to stdout and reports actual lint diagnostics on stderr.
         return [
             f"-config={config or 'off'}",
-            "-mode=print_if_changed",
+            "-mode=check",
             "-lint=warn",
-            "-format=",
+            "-format=json",
         ]
     if linter == "actionlint":
         flags = ["-shellcheck=", "-pyflakes="]
@@ -41,6 +39,43 @@ def arguments(linter, config):
             flags.append(f"-config-file={config}")
         return flags
     sys.exit(f"Unknown linter: {linter}")
+
+
+def buildifier_path(config):
+    if not config:
+        return None
+    try:
+        options = json.loads(config.read_bytes())
+    except ValueError:
+        # Let Buildifier diagnose malformed configurations.
+        return None
+    if isinstance(options, dict):
+        return {key.lower(): value for key, value in options.items()}.get("path")
+    return None
+
+
+def report_buildifier(output, expected):
+    # JSON mode exits zero even on syntax errors (printed to stderr), and
+    # the top-level success flag also counts formatting differences.
+    reports = json.loads(output)["files"]
+    failed = False
+    for report in reports:
+        name = report["filename"]
+        warnings = report["warnings"]
+        if not isinstance(report["valid"], bool) or not isinstance(warnings, list):
+            raise TypeError(f"malformed report for {name}")
+        failed |= not report["valid"] or bool(warnings)
+        for warning in warnings:
+            message = (
+                f"{name}:{warning['start']['line']}: {warning['category']}: "
+                f"{warning['message']}"
+            )
+            if warning.get("url"):
+                message += f" ({warning['url']})"
+            print(message, file=sys.stderr)
+    if sorted(report["filename"] for report in reports) != sorted(expected):
+        raise ValueError("missing or unexpected file reports")
+    return failed
 
 
 def workflow_tempdir():
@@ -75,15 +110,22 @@ def main():
             # Anchor // loads to the staged sources, not an enclosing workspace.
             if "MODULE.bazel" not in files:
                 (Path(tmp) / "MODULE.bazel").touch()
+            # A configured path accepts only one input and replaces its reported name.
+            path = buildifier_path(config)
+            size = 1 if path else 100
             failed = False
-            for name in files:
+            for start in range(0, len(files), size):
+                batch = files[start : start + size]
                 result = subprocess.run(
-                    [*command, name],
-                    cwd=tmp,
-                    stdout=subprocess.DEVNULL,
-                    check=False,
+                    [*command, *batch], cwd=tmp, stdout=subprocess.PIPE, check=False
                 )
                 failed |= result.returncode != 0
+                try:
+                    expected = [path] if path else batch
+                    failed |= report_buildifier(result.stdout, expected)
+                except (KeyError, TypeError, ValueError) as error:
+                    print(f"Invalid Buildifier output: {error}", file=sys.stderr)
+                    failed = True
             return failed
         # Keep paths workspace-relative for Actionlint's exact config matches.
         # ShellCheck resolves sourced files against the complete argument list.

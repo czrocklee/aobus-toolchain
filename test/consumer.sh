@@ -2,18 +2,15 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source test/reject.sh
+source test/fixture.sh
 checks=$PWD/test/consumer
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-bash test/prepare.sh "$work" consumer "$@"
-cd "$work/root"
+prepare consumer "$@"
 
 compiler=$(command -v clang)
 bzl() {
   local command=$1
   shift
-  bazel --ignore_all_rc_files --batch --output_base="$work/output" "$command" \
+  fixture_bazel "$command" \
     --lockfile_mode=error --repo_env="CC=$compiler" --repo_env=CLANG_INCLUDE_DIR \
     --repo_env=PATH --action_env=PATH "$@"
 }
@@ -22,7 +19,7 @@ reject_plugin() {
   expect_failure "$1" bzl build "${@:2}" //:libProbe.so
 }
 
-bazel --ignore_all_rc_files --batch --output_base="$work/output" query \
+fixture_bazel query \
   --lockfile_mode=error --repo_env="CLANG_INCLUDE_DIR=$work/missing" '@aobus_toolchain//...:*' >targets.log
 grep -Fx '@aobus_toolchain//rules/llvm:defs.bzl' targets.log
 bzl build --repo_env="CLANG_INCLUDE_DIR=$work/missing" //...

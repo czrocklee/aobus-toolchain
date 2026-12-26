@@ -126,12 +126,18 @@ printf '%s' "${log:+$log$'\\n'}" >"$out"
     )
     return report
 
-def _header_input(unit, header):
+def _header_input(unit, header, generated):
     if header.is_source:
         return header
 
     # The header label is configured for lint, not necessarily for the owning compile.
-    matches = [f for f in unit.inputs.to_list() if f.owner == header.owner and f.short_path == header.short_path]
+    if unit.object not in generated:
+        inputs = {}
+        for file in unit.inputs.to_list():
+            if not file.is_source:
+                inputs.setdefault((file.owner, file.short_path), []).append(file)
+        generated[unit.object] = inputs
+    matches = generated[unit.object].get((header.owner, header.short_path), [])
     if len(matches) == 1:
         return matches[0]
     if not matches and header.root == unit.object.root:
@@ -157,13 +163,21 @@ def _tidy_reports(ctx):
         mnemonic = "AobusClangTidyConfig",
     )
     reports = [_report(ctx, unit, unit.source, tools, options, verified) for unit in units]
+    if not ctx.attr.headers:
+        return reports
+
+    by_source = {}
+    for unit in units:
+        by_source.setdefault(unit.source.short_path, []).append(unit)
+    generated = {}
     for header, owner in ctx.attr.headers.items():
         files = header.files.to_list()
-        matches = [unit for unit in units if unit.source.short_path == owner]
+        matches = by_source.get(owner, [])
         if len(files) != 1 or files[0].short_path.startswith("../") or len(matches) != 1:
             fail("Expected one local header and one compile for %s: %s" % (header.label, owner))
         unit = matches[0]
-        reports.append(_report(ctx, unit, _header_input(unit, files[0]), tools, options, verified))
+        main = _header_input(unit, files[0], generated)
+        reports.append(_report(ctx, unit, main, tools, options, verified))
     return reports
 
 def _tidy_impl(ctx):

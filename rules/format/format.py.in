@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from hashlib import sha256
 from pathlib import Path
 
 TEST = "@TEST@"
@@ -98,13 +99,19 @@ def workspace_file(workspace, name):
     return path
 
 
+def stage_source(source, target):
+    data = source.read_bytes()
+    target.write_bytes(data)
+    return sha256(data).digest()
+
+
 def update_source(workspace, name, original, *, replacement=None):
     # Read and write through the same open file so an editor's rename cannot
     # redirect the write to a new version after the comparison.
     try:
         path = workspace_file(workspace, name)
         with path.open("r+b") as source:
-            if source.read() != original:
+            if sha256(source.read()).digest() != original:
                 sys.exit(f"File changed during formatting: {name}")
             if replacement is not None:
                 source.seek(0)
@@ -163,8 +170,7 @@ def main():
             if check:
                 shutil.copyfile(source, target)
             else:
-                originals[name] = source.read_bytes()
-                target.write_bytes(originals[name])
+                originals[name] = stage_source(source, target)
         failed = False
         for tool, job in jobs.items():
             command = staged_command(tool, job, root, directory, check)
@@ -174,14 +180,18 @@ def main():
 
         # Reject known conflicts before publishing anything, then recheck each
         # file in case it was saved while earlier edits were being written.
-        edits = {}
+        edits = []
         for name, original in originals.items():
-            formatted = (directory / name).read_bytes()
-            if formatted != original:
+            if sha256((directory / name).read_bytes()).digest() != original:
                 update_source(workspace, name, original)
-                edits[name] = formatted
-        for name, formatted in edits.items():
-            update_source(workspace, name, originals[name], replacement=formatted)
+                edits.append(name)
+        for name in edits:
+            update_source(
+                workspace,
+                name,
+                originals[name],
+                replacement=(directory / name).read_bytes(),
+            )
         return False
 
 

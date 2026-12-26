@@ -4,9 +4,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 from pathlib import Path
 
+from fixture import workspace
 from suite import check_results, prepare_suite
 
 
@@ -69,5 +69,5 @@ if __name__ == "__main__":
         sys.exit("Run the upgrade test with Python assertions enabled")
     if len(sys.argv) != 5:
         sys.exit("Usage: python3 test/upgrade.py OLD OLD_SHA256 NEW NEW_SHA256")
-    with tempfile.TemporaryDirectory() as directory:
-        exercise(Path(directory), sys.argv[1:3], sys.argv[3:])
+    with workspace() as work:
+        exercise(work, sys.argv[1:3], sys.argv[3:])

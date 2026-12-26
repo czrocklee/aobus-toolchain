@@ -1,3 +1,4 @@
+load("@aobus_toolchain//rules/analysis:defs.bzl", "compile_commands")
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
@@ -11,4 +12,9 @@ clang_tidy_plugin(
     name = "libProbe.so",
     srcs = ["Probe.cpp"],
     deps = None,
+)
+
+compile_commands(
+    name = "plugin_commands",
+    targets = [":libProbe.so"],
 )

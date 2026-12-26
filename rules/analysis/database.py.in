@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["BUILD_EXECROOT"])
+workspace = Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+with (root / "@DATABASE@").open(encoding="utf-8") as stream:
+    entries = json.load(stream)
+for entry in entries:
+    index = entry.pop("source_index")
+    base = workspace if entry.pop("authored") else root
+    path = str(base / entry["arguments"][index])
+    entry["directory"] = str(root)
+    entry["file"] = path
+    entry["arguments"][index] = path
+json.dump(entries, sys.stdout, indent=2)
+print()

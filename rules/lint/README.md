@@ -45,3 +45,27 @@ All config labels are optional. Omit them for the tool defaults. Pass self-conta
 - **Actionlint** (`.yml` and `.yaml` directly in `.github/workflows/` at the workspace root): does not invoke ShellCheck or Pyflakes. It runs outside Git checkouts and does not validate calls against local reusable workflow definitions. If the temporary directory is inside a checkout, the launcher uses `/tmp` instead.
 
 Bazel resolves enabled host tools on the repository `PATH` (`--repo_env=PATH`). Set `--test_env=PATH` if the test needs a different interpreter path. For pinned tools, `tools` accepts executable targets with declared runfiles or single executable files. Changing the contents of a selected source, config, executable or declared runtime file invalidates the affected test. Use `--nocache_test_results` after a permission-only change to a source or tool override: Bazel may reuse the previous result. Use the same tool versions in CI and development: a host wrapper's undeclared dependencies are not part of its cache key. The [development shell](../../shell.nix) supplies all four linters on Linux x86-64.
+
+## Combine with C++ checks
+
+C++ analysis needs configured compile actions, not a list of source files. Combine `:lint_sources` with a `clang_tidy_test` and, optionally, a [custom plugin](../llvm/README.md):
+
+```starlark
+load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy_test")
+
+clang_tidy_test(
+    name = "lint_cpp",
+    targets = [":app"],
+    config = ":checks.yaml",
+    plugin = ":libChecks.so",
+)
+
+test_suite(
+    name = "verify",
+    tests = [":lint_sources", ":lint_cpp"],
+)
+```
+
+Put the `load` statements at the top of the BUILD file. If you test with multiple compilers, add `tags = ["manual"]` to both `:lint_cpp` and `:verify` to keep the Clang check out of `bazel build //...` and `bazel test //...`. See [Run as a test](../analysis/README.md#run-as-a-test).
+
+With the [Clang and SDK settings](../analysis/README.md#build-native-reports) for `:app`, run `bazel test //:verify --keep_going --test_output=errors`. `bazel test //:lint_sources` still runs independently of the C++ toolchain. See the [combined consumer](../../test/analysis/BUILD.bazel) for a working example.

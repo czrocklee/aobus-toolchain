@@ -1,6 +1,6 @@
 """Host discovery and source selection for the rules module."""
 
-visibility(["//", "//rules/format", "//rules/lint"])
+visibility(["//", "//rules/analysis", "//rules/format", "//rules/lint"])
 
 _SHELL = ["sh", "bash", "bats"]
 FORMAT_EXTENSIONS = {

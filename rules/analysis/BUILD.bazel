@@ -1,0 +1,6 @@
+exports_files(["defs.bzl"])
+
+exports_files(
+    ["database.py.in"],
+    visibility = ["//visibility:private"],
+)

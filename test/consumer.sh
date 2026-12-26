@@ -45,6 +45,8 @@ bzl build --nobuild --repo_env="PATH=$work/bin:$PATH" //:libProbe.so
 chmod 0755 "$work/bin/clang-tidy"
 reject_plugin 'Expected matching LLVM 23 tools' --nobuild --repo_env="PATH=$work/bin:$PATH"
 
+bzl run --features=no_copts_tokenization //:plugin_commands | python3 -I "$checks/check_commands.py"
+
 rtti=-frtti
 eh=-fno-exceptions
 abi=1
@@ -67,4 +69,17 @@ expect_failure 'Plugin libstdc++ ABI does not match' bzl build --cxxopt=-I. //:l
 bzl build --features=no_copts_tokenization //:libProbe.so
 clang-tidy --load="$PWD/bazel-bin/libProbe.so" --config='{}' --checks='-*,consumer-probe' \
   --use-color=false app.cpp -- -std=c++20 2>&1 | python3 -I "$checks/check_probe.py" "$version"
-printf 'Passed: archive consumer, SDK-free application, SDK and ABI rejection, plugin diagnostic.\n'
+printf 'Passed: archive consumer, SDK-free application, SDK and ABI rejection, plugin commands, plugin diagnostic.\n'
+
+mkdir internal
+cat >internal/BUILD.bazel <<'EOF'
+load("@aobus_toolchain//rules/private:source_tools.bzl", "single_file")
+load("@aobus_toolchain//rules/analysis:compiles.bzl", "compile_targets")
+load("@aobus_toolchain//rules/testing:coverage.bzl", "lcov_merger")
+load("@aobus_toolchain//rules/llvm:sdk.bzl", "llvm_sdk")
+EOF
+expect_failure 'source_tools.bzl is not visible for loading' bzl query --check_bzl_visibility //internal:all
+require_error 'compiles.bzl is not visible for loading'
+require_error 'coverage.bzl is not visible for loading'
+require_error 'sdk.bzl is not visible for loading'
+printf 'Passed: internal Starlark loads rejected.\n'

@@ -30,3 +30,5 @@ The [consumer test](../../test/consumer.sh) also runs a [checker](../../test/con
 ## SDK requirements
 
 The rule checks the host and header versions against `llvm-config`. It accepts simple space-separated compiler options, not shell quoting or paths containing spaces. `--cxxflags` must specify the exception mode and `_GLIBCXX_USE_CXX11_ABI` explicitly. The plugin uses C++26 even if the SDK advertises an older standard. A forced header checks `NDEBUG`, RTTI, exceptions and the libstdc++ ABI in each translation unit. These checks do not prove that arbitrary builds with matching version numbers are binary compatible.
+
+For self-lint, use [native clang-tidy reports](../analysis/README.md#build-native-reports) with the plugin as both the analysis target and the loaded plugin. If replaying exported compiler commands separately, reserve the output base until the replay finishes. Another build can replace SDK symlinks while analysis is reading them, even on a cache hit.

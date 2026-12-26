@@ -7,6 +7,7 @@ archive=$(mktemp)
 trap 'rm -f "$archive"' EXIT
 metadata=(--file="$archive" --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner)
 tar "${metadata[@]}" --mode=0644 --create MODULE.bazel BUILD.bazel LICENSE \
+  rules/analysis/{BUILD.bazel,compiles.bzl,database.py.in,defs.bzl} \
   rules/format/{BUILD.bazel,.clang-format,defs.bzl,format.py.in,prettier.json,ruff.toml,tools.bzl} \
   rules/lint/{BUILD.bazel,defs.bzl,lint.py.in} \
   rules/linux/{BUILD.bazel,cxx.bzl,imports.bzl,profiles.bzl,sdk.bzl} \

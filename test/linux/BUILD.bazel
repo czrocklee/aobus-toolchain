@@ -1,0 +1,37 @@
+load("@aobus_toolchain//rules/linux:cxx.bzl", "CXX26")
+load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+linux_profile(
+    name = "profile",
+    build_setting_default = "default",
+)
+
+profiled(
+    cc_binary,
+    name = "app",
+    srcs = ["app.cpp"],
+    copts = ["-Werror=unused-function"],
+    cxxopts = CXX26,
+    profile = ":profile",
+    deps = ["@sdk//:api"],
+)
+
+profiled(
+    cc_test,
+    name = "smoke",
+    size = "small",
+    srcs = ["app.cpp"],
+    cxxopts = CXX26,
+    profile = ":profile",
+    deps = ["@sdk//:test_support"],
+)
+
+cc_binary(
+    name = "misuse",
+    srcs = ["app.cpp"],
+    cxxopts = CXX26,
+    tags = ["manual"],
+    deps = ["@sdk//:test_support"],
+)

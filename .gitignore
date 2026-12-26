@@ -1,0 +1,4 @@
+/bazel-*
+/test/*/bazel-*
+/dist/
+__pycache__/

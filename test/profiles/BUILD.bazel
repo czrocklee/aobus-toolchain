@@ -1,0 +1,98 @@
+load("@aobus_toolchain//rules/linux:cxx.bzl", "CXX26")
+load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+linux_profile(
+    name = "profile",
+    build_setting_default = "default",
+    clang = [23],
+    gcc = [
+        15,
+        16,
+    ],
+    visibility = ["//visibility:public"],
+)
+
+profiled(
+    cc_library,
+    name = "core",
+    srcs = ["core.cpp"],
+    copts = ["-DINPUT_VALUE=42"],
+    cxxopts = CXX26,
+    linkstatic = True,
+    profile = ":profile",
+)
+
+config_setting(
+    name = "bazel_full_lto",
+    define_values = {"bazel_full_lto": "1"},
+)
+
+profiled(
+    cc_binary,
+    name = "app",
+    srcs = ["main.cpp"],
+    cxxopts = CXX26,
+    features = select({
+        ":bazel_full_lto": ["full_lto"],
+        "//conditions:default": [],
+    }),
+    profile = ":profile",
+    deps = [":core"],
+)
+
+linux_profile(
+    name = "test's profile",
+    testonly = True,
+    build_setting_default = "default",
+)
+
+profiled(
+    cc_test,
+    name = "profile_test",
+    srcs = ["main.cpp"],
+    additional_compiler_inputs = None,
+    copts = None,
+    cxxopts = CXX26,
+    features = None,
+    linkopts = None,
+    profile = ":test's profile",
+    toolchains = None,
+    deps = [":core"],
+)
+
+genrule(
+    name = "as_tool",
+    outs = ["tool_mode.txt"],
+    cmd = "$(execpath :app) >$@",
+    tools = [":app"],
+)
+
+profiled(
+    cc_library,
+    name = "thin_lto",
+    srcs = ["core.cpp"],
+    copts = ["-DINPUT_VALUE=42"],
+    features = ["thin_lto"],
+    linkstatic = True,
+    profile = ":profile",
+    tags = ["manual"],
+)
+
+linux_profile(
+    name = "wrong",
+    build_setting_default = "default",
+    clang = [1],
+    gcc = [1],
+)
+
+profiled(
+    cc_library,
+    name = "wrong_compiler",
+    srcs = ["core.cpp"],
+    copts = ["-DINPUT_VALUE=42"],
+    profile = ":wrong",
+    tags = ["manual"],
+)

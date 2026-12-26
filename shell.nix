@@ -1,0 +1,14 @@
+let
+  pkgs = import ./nix/pinned.nix;
+  llvm = pkgs.llvmPackages_23;
+in
+pkgs.mkShell {
+  packages = [
+    pkgs.bazel_9
+    pkgs.python3
+    llvm.clang
+    llvm.clang-unwrapped
+    llvm.llvm.dev
+  ];
+  JAVA_HOME = "${pkgs.jdk21_headless}/lib/openjdk";
+}

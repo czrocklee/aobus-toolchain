@@ -28,7 +28,7 @@ profiled(
 
 Omit both version lists to allow any GCC or Clang major. Supplying either list turns them into an allowlist: `gcc = [15]` alone rejects Clang. For other packages, grant visibility to the setting and use `profile = "//:profile"`.
 
-Apply `profiled` separately to each source library and its final binary or test. Compilation options do not propagate to dependencies. Library link options do propagate to dependents, so avoid mixing incompatible profiles in one link. Bazel execution tools keep their own configuration. Leave SDK imports outside this wrapper.
+Apply `profiled` separately to each source library and its final binary or test. Compilation options do not propagate to dependencies. Library link options do propagate to dependents, so avoid mixing incompatible profiles in one link. Bazel execution tools keep their own configuration. Leave SDK imports and the [clang-tidy plugin](../llvm/README.md) outside this wrapper.
 
 ## Select a mode
 

@@ -1,3 +1,7 @@
 module(name = "aobus_toolchain")
 
 bazel_dep(name = "rules_cc", version = "0.2.27")
+
+llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
+
+llvm_sdk(name = "local_llvm_sdk")

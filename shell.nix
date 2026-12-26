@@ -8,7 +8,9 @@ pkgs.mkShell {
     pkgs.python3
     llvm.clang
     llvm.clang-unwrapped
+    llvm.clang-unwrapped.dev
     llvm.llvm.dev
   ];
   JAVA_HOME = "${pkgs.jdk21_headless}/lib/openjdk";
+  CLANG_INCLUDE_DIR = "${llvm.clang-unwrapped.dev}/include";
 }

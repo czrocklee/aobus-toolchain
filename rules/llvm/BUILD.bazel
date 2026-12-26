@@ -1,0 +1,6 @@
+exports_files(["defs.bzl"])
+
+exports_files(
+    ["abi.h.in"],
+    visibility = ["//visibility:private"],
+)

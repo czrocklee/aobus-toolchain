@@ -1,0 +1,20 @@
+#ifndef NDEBUG
+#error "The LLVM release SDK requires NDEBUG"
+#endif
+
+#if defined(__cpp_rtti) != @RTTI@
+#error "Plugin RTTI does not match the LLVM SDK"
+#endif
+
+#if defined(__cpp_exceptions) != @EH@
+#error "Plugin exception handling does not match the LLVM SDK"
+#endif
+
+#if __has_include(<bits/c++config.h>)
+#include <bits/c++config.h>
+#endif
+
+#if !__has_include(<bits/c++config.h>) || defined(_GLIBCXX_DEBUG) || \
+    !defined(_GLIBCXX_USE_CXX11_ABI) || _GLIBCXX_USE_CXX11_ABI != @ABI@
+#error "Plugin libstdc++ ABI does not match the LLVM SDK"
+#endif

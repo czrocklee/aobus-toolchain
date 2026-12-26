@@ -77,6 +77,6 @@ bazel coverage --repo_env=CC="$(command -v gcc)" --repo_env=PATH \
 
 For Clang, replace `gcc` with `clang`, put matching `llvm-profdata` and `llvm-cov` on `PATH`, and add `--repo_env=BAZEL_USE_LLVM_NATIVE_COVERAGE=1 --experimental_use_llvm_covmap --experimental_generate_llvm_lcov`. Run coverage separately from sanitizers and LTO.
 
-The optional merger runs the same [pinned coverage generator](../../MODULE.bazel) as Bazel 9.2.0 using the selected Java runtime. It avoids building a Java launcher with prebuilt `javac` and `ijar` binaries that may not run on NixOS. Both generator flags are needed. The first coverage build requires the generator archive.
+The optional merger runs the same [pinned coverage generator](../../MODULE.bazel) as Bazel 9.2.0 using the selected Java runtime. It avoids building a Java launcher with prebuilt `javac` and `ijar` binaries that may not run on NixOS. Both generator flags are needed. The first coverage build requires the generator archive; the [offline test fixture](../../nix/README.md) runs `bazel test`, not `bazel coverage`.
 
 Check `bazel-testlogs/<target>/coverage.dat` for each test and `bazel-out/_coverage/_coverage_report.dat` for the merged report. A passing test alone does not establish coverage. The [archive check](../../test/suite.py) checks hits unique to each test, sums on lines reached by both tests and one deliberately missed branch. The two compilers can count executable lines differently. GCC 16 emits gcov JSON v2, which this merger reads with a version warning.

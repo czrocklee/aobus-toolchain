@@ -1,0 +1,28 @@
+# Migration gates
+
+[Shared Bazel rules](README.md) replace duplicated build mechanisms, not project ownership. Aobus, aobus-tidy and Nest each own a root module, lockfile, SDK selection, tests and release cycle. No shared rule may depend on a product checkout. A passing experiment on a source snapshot is not a product migration.
+
+## Shared infrastructure
+
+- Keep the `aobus_toolchain` module and lockfile at the repository root and the rules under `rules/`. Verify the [published archive](RELEASING.md) before requiring it in another project. Rehearse [pin-only upgrades and rollbacks](RELEASING.md#upgrade-or-roll-back-a-consumer) within the same layout. Test the [pre-release migration](RELEASING.md#upgrade-from-a-pre-release-snapshot) and its reversal separately. Repeat with the product's own tests and installed binaries.
+- Start with upstream `rules_cc`. Share compiler discovery or registration only when a second project needs the same behavior. Keep upstream overrides and patches in each root.
+- [Switch between both LLVM installations](README.md#check-this-checkout) without cleaning the output base. Reject incompatible tools, headers and ABI flags. Keep the SDK optional for ordinary targets. Test [Linux profiles](rules/linux/profiles.md) against the effective flags, including package-manager wrappers. Check archive links, runtime instrumentation and execution tools separately before adding another compiler or platform.
+- Check [compile commands and native reports](rules/analysis/README.md) against the selected compiler and generated inputs. Measure executed actions after changing sources, headers, SDKs, build settings, plugins and check configuration. Keep header ownership and check selection in each consumer.
+- Keep [formatting](rules/format/README.md) opt-in per tool. Verify that a single-language consumer resolves only its selected tools, that source, config and executable changes invalidate the right checks, and that a failed formatter leaves sources alone.
+- Combine [source lint](rules/lint/README.md) with plugin-backed clang-tidy tests. Check per-tool cache invalidation, diagnostic propagation and reuse of native analysis actions without linking the application.
+- Verify [Catch2 and process tests](rules/testing/README.md) both as Bazel targets and in the Nix sandbox. Check filtered case names and compare per-test C++ coverage with the combined report. Keep installation checks separate from runfiles tests.
+- Keep Nix dependency snapshots specific to the consumer, configuration and platform. Validate the [offline fixture](nix/README.md) without any product source tree.
+
+## aobus-tidy
+
+Migrate the independent project's build, fixtures, self-lint and source packaging to Bazel. Preserve the SDK-free `:module`, `:sources` and `:headers` exports. Compare registration, option defaults and per-case diagnostics against the same revision built with CMake. Check header independence without a forced precompiled header. Replace the CMake consumer example and document the interface change before retiring CMake. The checks and their releases belong to aobus-tidy.
+
+## Nest
+
+Keep the pinned Nix C++ dependencies and native x86-64 and AArch64 builds. Verify offline Bazel inputs in the Nix sandbox, the Catch2, process and web suites, and the installed binaries outside Bazel runfiles. Preserve the web directory and NixOS module, exclude test executables, and check the runtime closure. Neither the package nor its ordinary builds require clang-tidy. Retire CMake after parity on both platforms.
+
+## Aobus
+
+Before replacing any formatting command, compare the selected files, output bytes and failing checks on an isolated snapshot. Preserve product styles and exclusions, including documentation-only checks. Keep Git selection, environment setup and generated MSVC settings separate from the shared formatting rules.
+
+Adopt the rules separately from any adoption of aobus-tidy. Keep product warnings, platform exceptions, source ownership and lint policy local. Validate target and execution configurations, full declared lint inputs and upgrades that change only a dependency pin. Test the macOS dynamic plugin and Windows static host on their native platforms before sharing those paths.

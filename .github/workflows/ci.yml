@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          enable_kvm: false
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            sandbox = true
+
+      - name: Check rules and tooling
+        run: nix-shell --pure --run './script/lint.sh'
+
+      - name: Build the root module including the manual coverage target
+        run: nix-shell --pure --run 'bazel --ignore_all_rc_files --batch build --lockfile_mode=error //... //rules/testing:lcov_merger'
+
+      - name: Test the archive with GCC, Clang and both LLVM SDKs
+        run: nix-shell --pure test/llvm.nix --run './script/check-archive.sh --require-dual-llvm'
+
+      - name: Reject mismatched releases and test upgrade and rollback
+        run: |
+          nix-shell --pure --run 'bash -eu' <<'SH'
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          archive=$PWD/dist/aobus-rules.tar.gz
+          read -r digest _ < "$archive.sha256"
+          mkdir "$work/module"
+          tar -xzf "$archive" -C "$work/module"
+          printf '\n# Synthetic upgrade\n' >> "$work/module/MODULE.bazel"
+          tar -czf "$work/upgrade.tar.gz" -C "$work/module" --transform='s,^\./,,' .
+          read -r upgrade _ < <(sha256sum "$work/upgrade.tar.gz")
+          source test/reject.sh
+          check=$PWD/script/check-archive.sh
+          (
+            cd "$work"
+            expect_failure 'SHA-256 mismatch' "$check" "$archive" "$upgrade"
+            expect_failure 'Archive does not match this checkout' "$check" "$work/upgrade.tar.gz" "$upgrade"
+          )
+          python3 -B test/upgrade.py "$archive" "$digest" "$work/upgrade.tar.gz" "$upgrade"
+          SH
+
+      - name: Save native test results and combined coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-test-reports
+          path: dist/coverage/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare the compiler, SDK and fixed-output Bazel dependencies
+        run: nix-shell --pure test/offline.nix --run true
+
+      - name: Build, test and run the installed application offline
+        run: |
+          test "$(nix config show sandbox)" = true
+          nix build --offline --no-link --print-out-paths -L -f test/offline.nix
+
+      - name: Save the tested rules and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aobus-rules
+          path: |
+            dist/aobus-rules.tar.gz
+            dist/aobus-rules.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14

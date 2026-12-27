@@ -6,6 +6,16 @@ Use the repository names shown below in the module that declares the checker. Se
 
 Pass the checker sources and one registration unit directly in `srcs`. Use `deps` for header-only dependencies.
 
+## Example: rename calls with a Fix-It
+
+The [consumer module](../../test/consumer/Probe.cpp) registers `consumer-use-milliseconds` alongside the version probe. Its AST matcher looks for direct calls to `::timing::toMillis` in the main file. The [example application](../../test/consumer/migration.cpp) calls it through a namespace alias and a `using` declaration:
+
+- `wall::toMillis(1)` becomes `wall::toMilliseconds(1)`, preserving the alias.
+- `toMillis(2)` becomes `::timing::toMilliseconds(2)` because the `using` declaration imports only the old name.
+- `video::toMillis(60)` refers to a different function and stays unchanged.
+
+Run `nix-shell --pure --run 'python3 -B test/native.py'` from this checkout on Linux, or follow the [native consumer instructions](../../README.md#native-consumer-checks) for macOS and Windows. The test runs clang-tidy with `--checks='-*,consumer-use-milliseconds' --fix` on a temporary copy, compares the full result, rechecks it with warnings as errors, then builds and runs the edited application. The checkout is never rewritten.
+
 ## Linux and macOS plugins
 
 In `MODULE.bazel`, enable the plugin SDK. This also supplies the default host for [native analysis on Linux](../analysis/README.md#build-native-reports).
@@ -43,7 +53,21 @@ clang-tidy --load="$PWD/bazel-bin/dev/libChecks.so" --config='{}' \
   --checks='*' --list-checks
 ```
 
-On macOS, use `libChecks.dylib` in the target and both commands. Configure Bazel to use the SDK's Clang first: the default Apple toolchain can ignore `CC`.
+On macOS, name the target `libChecks.dylib`. The default Apple toolchain can ignore `CC`. To match the [native consumer](../../test/native.py), set `LLVM_ROOT` to the [pinned SDK](../../README.md#native-consumer-checks) directory containing `bin/` and `include/`, then use `rules_cc` discovery with Xcode's sysroot and linker:
+
+```sh
+export PATH="$LLVM_ROOT/bin:$PATH" CLANG_INCLUDE_DIR="$LLVM_ROOT/include"
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+bazel build --repo_env=BAZEL_NO_APPLE_CPP_TOOLCHAIN=1 \
+  --repo_env=BAZEL_USE_LEGACY_MACOS_TOOLCHAIN=1 --repo_env=CC="$LLVM_ROOT/bin/clang" \
+  --repo_env=PATH --action_env=PATH --repo_env=CLANG_INCLUDE_DIR \
+  --repo_env=SDKROOT --action_env=SDKROOT \
+  --repo_env="BAZEL_CXXOPTS=--no-default-config:-stdlib=libc++:-isysroot:$SDKROOT:-idirafter:$SDKROOT" \
+  --repo_env="BAZEL_LINKOPTS=--no-default-config:-isysroot:$SDKROOT:--ld-path=$(xcrun --find ld)" \
+  --macos_minimum_os=15.0 --host_macos_minimum_os=15.0 //dev:libChecks.dylib
+clang-tidy --load="$PWD/bazel-bin/dev/libChecks.dylib" --config='{}' \
+  --checks='*' --list-checks
+```
 
 The plugin rule checks the host and header versions against `llvm-config`. It accepts simple space-separated compiler options, not shell quoting or paths containing spaces. `--cxxflags` must specify the exception mode and, on Linux, `_GLIBCXX_USE_CXX11_ABI` explicitly. The plugin uses C++26 even if the SDK advertises an older standard. A forced header checks `NDEBUG`, RTTI, exceptions and the standard library ABI in each translation unit. These checks do not prove that arbitrary builds with matching version numbers are binary compatible.
 
@@ -70,7 +94,7 @@ clang_tidy_host(
 )
 ```
 
-Use MSVC x64 with ATL, the official LLVM 23.1.3 release SDK and static x64 Release `/MT` builds of zlib and zstd. The SDK references those libraries but does not ship them. In PowerShell, from the consumer root:
+Use MSVC x64 with ATL, the official LLVM 23.1.3 release SDK and static x64 Release `/MT` builds of zlib and zstd. The SDK references those libraries but does not ship them. To reproduce CI, run `python script/native-tools.py windows-x86_64 C:\tools\native` from the toolchain checkout with `cmake` on `PATH` and an empty destination. In PowerShell, from the consumer root:
 
 ```powershell
 $env:WINDOWS_LLVM_SDK = 'C:\tools\native\llvm'

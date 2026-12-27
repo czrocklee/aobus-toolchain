@@ -1,4 +1,4 @@
-"""Run Bazel against an isolated consumer of the rules archive."""
+"""Run Bazel against an isolated consumer of the rules."""
 
 import shutil
 import signal
@@ -9,12 +9,12 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-def _bazel(work):
+def bazel_command(work):
     return [
         "bazel",
         "--ignore_all_rc_files",
         "--max_idle_secs=60",
-        f"--output_base={work}/base",
+        f"--output_base={(work / 'base').as_posix()}",
     ]
 
 
@@ -26,7 +26,9 @@ def _shutdown(work):
     if not (work / "base").is_dir():
         return
     try:
-        subprocess.run([*_bazel(work), "shutdown"], cwd=work / "root", check=True)
+        subprocess.run(
+            [*bazel_command(work), "shutdown"], cwd=work / "root", check=True
+        )
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"Warning: Bazel shutdown failed: {error}", file=sys.stderr)
 
@@ -50,7 +52,7 @@ def prepare(work, name, archive_args, *flags, compiler, merge_output=False):
     def bazel(command, *args, cc=compiler, error=None):
         with subprocess.Popen(
             [
-                *_bazel(work),
+                *bazel_command(work),
                 command,
                 "--lockfile_mode=error",
                 f"--repo_env=CC={shutil.which(cc)}",

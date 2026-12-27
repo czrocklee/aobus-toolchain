@@ -6,7 +6,7 @@ The C++ rules bundle the [Aobus formatting style](rules/format/README.md#choose-
 
 ## Try the rules
 
-The tested platform is Linux x86-64 with Bazel 9.2.0, JDK 21 and upstream `rules_cc` 0.2.27. The [development shell](shell.nix) pins GCC 16 and Clang 23. Ordinary applications need neither LLVM development headers nor clang-tidy.
+Use Bazel 9.2.0 and upstream `rules_cc` 0.2.27. The [native consumer](#native-consumer-checks) targets Linux x86-64, macOS Intel and ARM64, and Windows x64. Linux x86-64 runs the full suite with JDK 21, GCC 16 and Clang 23 from the [development shell](shell.nix). Ordinary applications need neither LLVM development headers nor clang-tidy. Adding this module does not register a compiler or enable an LLVM SDK.
 
 Pin a commit from `main` whose [CI run](https://github.com/czrocklee/aobus-toolchain/actions/workflows/ci.yml) passed. This project does not publish versioned releases or tags. Bazel needs Git on `PATH` and a trusted CA bundle to fetch the public repository over HTTPS.
 
@@ -66,9 +66,19 @@ For [offline Nix builds](nix/README.md#use-the-helper), import `nix/offline.nix`
 
 See [upgrades and rollbacks](RELEASING.md#upgrade-or-roll-back-a-consumer) before changing a pin. Consumers still using `aobus_rules` need the [module migration steps](RELEASING.md#migrate-an-older-consumer).
 
+## Native consumer checks
+
+[CI](.github/workflows/ci.yml) copies the [consumer](test/consumer/BUILD.bazel) to a temporary root and uses `local_path_override` to test this checkout, not a published pin. Each job runs a C++20 application and a separate C++26 or latest-draft test that reads a runfile with a space in its name. Both must work with an invalid LLVM or Clang SDK path. The [driver](test/native.py) runs clang-tidy directly: the strict profile must accept clean input and reject a magic number. A [consumer-defined check](test/consumer/Probe.cpp) must then emit exactly one diagnostic reporting matching LLVM, Clang and host versions. A second check [renames two API calls](rules/llvm/README.md#example-rename-calls-with-a-fix-it) without touching a same-named function in another namespace. CI rechecks, builds and runs the edited copy.
+
+- **Linux x86-64:** run `nix-shell --pure --run 'python3 -B test/native.py'`. The full [checkout checks](#check-this-checkout) and archive, upgrade, coverage and offline tests run separately.
+- **macOS 15, Intel and ARM64:** the job selects Clang 23.1.7 and the Xcode SDK. As on Linux, it builds a [plugin](rules/llvm/README.md) and loads it into the matching host.
+- **Windows x64:** the job selects MSVC and manifest-only runfiles. It runs the strict profile with the official clang-tidy 23.1.3 executable, then builds a [static host](rules/llvm/README.md#windows-x64-static-host) with the same consumer check used on Linux and macOS.
+
+To repeat a macOS or Windows job, run `python3 script/native-tools.py TARGET DIR` and then `python3 -B test/native.py DIR` from the checkout. Use `python` on Windows. Choose `macos-x86_64`, `macos-arm64` or `windows-x86_64` and an empty directory outside the checkout without spaces. The [installer](script/native-tools.py) checks the architecture and archive hashes. Install Xcode on macOS, or Visual Studio 2026 with C++ tools and ATL on Windows. Put `cmake` on `PATH` before running the Windows installer. The native jobs do not extend Linux-only SDK imports, build profiles, Bazel analysis actions or coverage to other platforms.
+
 ## Check this checkout
 
-From a Git checkout, run `nix-shell --pure --run 'bazel test //:verify'` for the same source checks as CI. The [root targets](BUILD.bazel) use this module's own rules. Inside `nix-shell --pure`, run:
+From a Git checkout on Linux, run `nix-shell --pure --run 'bazel test //:verify'` for the same source checks as CI. The [root targets](BUILD.bazel) use this module's own rules. Inside `nix-shell --pure`, run:
 
 ```sh
 bazel run //:format        # Apply formatting.
@@ -88,7 +98,7 @@ Only `//:source_coverage` always runs locally. It compares the configured tool m
 To build the module including the manual coverage target and run the [archive checks](RELEASING.md#what-the-archive-checks-cover) on Linux x86-64:
 
 ```sh
-nix-shell --pure --run 'bazel build //... //rules/testing:lcov_merger'
+nix-shell --pure --run 'bazel query "deps(//...)" >/dev/null && bazel build //... //rules/testing:lcov_merger'
 nix-shell --pure test/llvm.nix --run './script/check-archive.sh --require-dual-llvm'
 ```
 

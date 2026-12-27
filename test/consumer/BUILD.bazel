@@ -11,6 +11,7 @@ CHECKOUT_FILES = [
     "app.cpp",
     "check_commands.py",
     "check_probe.py",
+    "migration.cpp",
     "native.cpp",
     "sample data.json",
 ]
@@ -28,6 +29,14 @@ cxx_mode(
     cc_binary,
     name = "app",
     srcs = ["app.cpp"],
+    standard = 20,
+    visibility = ["//:__pkg__"],
+)
+
+cxx_mode(
+    cc_binary,
+    name = "migration",
+    srcs = ["migration.cpp"],
     standard = 20,
     visibility = ["//:__pkg__"],
 )

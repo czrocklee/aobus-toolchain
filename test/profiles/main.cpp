@@ -4,7 +4,8 @@ static_assert(__cplusplus > 202302L);
 
 int answer(int index);
 
-int main(int argc, char **) {
+int main(int argc, char**)
+{
 #ifdef __OPTIMIZE__
   std::printf("optimized ");
 #else

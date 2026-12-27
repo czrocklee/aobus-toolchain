@@ -48,7 +48,10 @@ format(
 
 format(
     name = "unmatched",
-    srcs = ["example.py"],
+    srcs = [
+        "example.py",
+        "template.h.in",
+    ],
     formatters = ["clang-format"],
 )
 
@@ -73,6 +76,19 @@ shell_driver(
 format(
     name = "mixed",
     srcs = [
+        ".taplo.toml",
+        "alejandra.toml",
+        "data%20set.toml",
+        "data[1].toml",
+        "docs/.clang-format",
+        "docs/.clang-tidy",
+        "docs/.clangd",
+        "docs/.prettierrc",
+        "docs/card.hbs",
+        "docs/card.vue",
+        "docs/guide.markdown",
+        "docs/query.graphql",
+        "docs/settings.json5",
         "docs/sub/child.json",
         "example.bzl",
         "example.json",
@@ -82,6 +98,9 @@ format(
         "example.sh",
         "sub/ignored.def",
         "sub/ignored.json",
+        "template.h.in",
+        "template.py.in",
+        "unrelated.in",
     ],
     buildifier_config = ":buildifier.json",
     clang_ignore = ":ignored",
@@ -90,11 +109,13 @@ format(
         "ruff",
         "buildifier",
         "prettier",
-        "nixfmt",
+        "alejandra",
         "shfmt",
+        "taplo",
     ],
     prettier_config = ":docs/style.json",
     prettier_ignore = ":ignored",
     ruff_config = ":ruff.toml",
+    templates = True,
     tools = {"shfmt": ":shell_tool"},
 )

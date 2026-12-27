@@ -1,4 +1,5 @@
 #include "core.h"
+
 #include <cstdio>
 
 static_assert(__cplusplus == 202002L);
@@ -9,4 +10,7 @@ static_assert(__cplusplus == 202002L);
 
 int probeInput();
 
-int main() { std::printf("%d\n", answer()); }
+int main()
+{
+  std::printf("%d\n", answer());
+}

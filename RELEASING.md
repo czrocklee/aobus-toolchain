@@ -60,6 +60,12 @@ Save the working consumer revision and run its tests and installation checks. To
 3. Replace `@aobus_rules//` with `@aobus_toolchain//rules/` in loads, `use_repo_rule` calls and target labels, including coverage flags. For example, `@aobus_rules//linux:sdk.bzl` becomes `@aobus_toolchain//rules/linux:sdk.bzl`.
 4. Check the `includes` paths in the [Linux SDK manifest](rules/linux/README.md). The importer now rejects header trees containing `BUILD` or `BUILD.bazel` at any depth. Point each affected entry at a dedicated header tree without these files.
 
+For Nix formatting, replace the old formatter entry with `"alejandra"` in `formatters` and any `tools` override, and put Alejandra on `PATH` if using host tools. Update the BUILD file together with the pin: an unknown formatter prevents the whole package from loading.
+
+Review `srcs` before running the writer. [Prettier](rules/format/README.md#prettier) now selects more file types, including `.clang-format`, `.clang-tidy`, `.clangd` and `.prettierrc`. Exclude symlinks from `srcs`; you can still pass a style file separately as `clang_config`.
+
+Both C++ formatters now default to the [Aobus style](rules/format/README.md#choose-tools-and-styles). To keep LLVM formatting, put `BasedOnStyle: LLVM` in a style file and pass its label as `clang_config` to `format` or `config` to `clang_format`.
+
 For older snapshots, also check these inputs:
 
 - In `lint`, replace `shellcheck_deps = ["scripts/helper"]` with `shellcheck_srcs = ["scripts/helper"]`. ShellCheck still checks the helper itself.

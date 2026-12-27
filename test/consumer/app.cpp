@@ -4,6 +4,12 @@ static_assert(__cplusplus == 202002L);
 #error "The application must not inherit the LLVM plugin ABI"
 #endif
 
-int probeInput() { return 0; }
+int probeInput()
+{
+  return 0;
+}
 
-int main() { return probeInput(); }
+int main()
+{
+  return probeInput();
+}

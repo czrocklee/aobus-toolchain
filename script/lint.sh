@@ -8,5 +8,5 @@ buildifier -mode=check -lint=warn BUILD.bazel MODULE.bazel rules/*/{BUILD.bazel,
 ./script/format.sh --check
 ruff check --isolated --no-cache --per-file-ignores='*.in:EXE001' test/*.py test/*/*.py rules/*/*.py.in
 ruff format --isolated --no-cache --check test/*.py test/*/*.py rules/*/*.py.in
-nixfmt --check shell.nix nix/*.nix test/*.nix
+alejandra --check shell.nix nix/*.nix test/*.nix
 prettier --check README.md .github/workflows/*.yml PLAN.md RELEASING.md nix/*.md rules/*/*.md rules/format/prettier.json

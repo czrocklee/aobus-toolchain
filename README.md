@@ -79,7 +79,7 @@ nix-shell --pure --run 'bazel --ignore_all_rc_files --batch build --lockfile_mod
 nix-shell --pure test/llvm.nix --run './script/lint.sh && ./script/check-archive.sh --require-dual-llvm'
 ```
 
-This tests the same archive with GCC and Clang, checks that a C++20 application can build without the plugin SDK, replays exported commands and checks incremental builds and native clang-tidy reports. The [format consumer](test/format/BUILD.bazel) checks tool selection, style overrides, writeback and independent caching for six formatters. Run it alone with `nix-shell --pure --run 'python3 -B test/format.py'`. The [lint consumer](test/lint/BUILD.bazel) checks Ruff, ShellCheck, Buildifier and Actionlint. Run it with `nix-shell --pure --run 'python3 -B test/lint.py'`.
+This tests the same archive with GCC and Clang, checks that a C++20 application can build without the plugin SDK, replays exported commands and checks incremental builds and native clang-tidy reports. The [format consumer](test/format/BUILD.bazel) checks tool selection, style overrides, writeback and independent caching. Run it alone with `nix-shell --pure --run 'python3 -B test/format.py'`. The [lint consumer](test/lint/BUILD.bazel) checks Ruff, ShellCheck, Buildifier and Actionlint. Run it with `nix-shell --pure --run 'python3 -B test/lint.py'`.
 
 For this checkout's C++ fixtures, run `nix-shell --pure --run './script/format.sh --check'` to check formatting or omit `--check` to apply it. The root `.clang-format` points to the same file shipped with the rules.
 

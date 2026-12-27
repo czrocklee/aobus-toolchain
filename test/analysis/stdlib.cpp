@@ -7,5 +7,8 @@ static_assert(_LIBCPP_VERSION > 0);
 static_assert(__GLIBCXX__ > 0);
 #endif
 
-std::vector<std::string> names() { return {"probe"}; }
-int *ptr = 0;
+std::vector<std::string> names()
+{
+  return {"probe"};
+}
+int* ptr = 0;

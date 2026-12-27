@@ -19,6 +19,11 @@ llvm_sdk(name = "local_llvm_sdk")
 local_tool = use_repo_rule("//rules/private:source_tools.bzl", "local_tool")
 
 local_tool(
+    name = "format_alejandra",
+    tool = "alejandra",
+)
+
+local_tool(
     name = "format_buildifier",
     tool = "buildifier",
 )
@@ -26,11 +31,6 @@ local_tool(
 local_tool(
     name = "format_clang_format",
     tool = "clang-format",
-)
-
-local_tool(
-    name = "format_nixfmt",
-    tool = "nixfmt",
 )
 
 local_tool(
@@ -46,6 +46,11 @@ local_tool(
 local_tool(
     name = "format_shfmt",
     tool = "shfmt",
+)
+
+local_tool(
+    name = "format_taplo",
+    tool = "taplo",
 )
 
 local_tool(

@@ -2,11 +2,11 @@
 #error "The LLVM release SDK requires NDEBUG"
 #endif
 
-#if defined(__cpp_rtti) != @RTTI@
+#if defined(__cpp_rtti) != AOBUS_LLVM_SDK_RTTI
 #error "Plugin RTTI does not match the LLVM SDK"
 #endif
 
-#if defined(__cpp_exceptions) != @EH@
+#if defined(__cpp_exceptions) != AOBUS_LLVM_SDK_EH
 #error "Plugin exception handling does not match the LLVM SDK"
 #endif
 
@@ -15,6 +15,6 @@
 #endif
 
 #if !__has_include(<bits/c++config.h>) || defined(_GLIBCXX_DEBUG) || \
-    !defined(_GLIBCXX_USE_CXX11_ABI) || _GLIBCXX_USE_CXX11_ABI != @ABI@
+    !defined(_GLIBCXX_USE_CXX11_ABI) || _GLIBCXX_USE_CXX11_ABI != AOBUS_LLVM_SDK_CXX11_ABI
 #error "Plugin libstdc++ ABI does not match the LLVM SDK"
 #endif

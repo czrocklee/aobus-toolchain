@@ -1,15 +1,22 @@
 #include "core.h"
+
 #include <api/detail.h>
-#include <cstdlib>
 #include <number.h>
+
 #include <vector>
 
 static_assert(__cplusplus > 202302L);
-static_assert(LOCAL_VALUE == expected);
+static_assert(LOCAL_VALUE == kExpected);
 
-int probeInput() { return std::vector<int>{LOCAL_VALUE}.front(); }
+namespace
+{
+  int probeInput()
+  {
+    return std::vector<int>{LOCAL_VALUE}.front();
+  }
+} // namespace
 
-int answer() {
-  int *p = 0;
-  return p ? 0 : probeInput() + adjustment + offset + number + SDK_BONUS;
+int answer()
+{
+  return probeInput() + kAdjustment + kOffset + number + SDK_BONUS;
 }

@@ -15,7 +15,13 @@ def _launcher(ctx, test):
     tools = getattr(ctx.attr, "tools", {})
     configs = ctx.attr.configs if tools else {"clang-format": ctx.attr.config}
     for tool in tools or ["clang-format"]:
-        sources = source_files(ctx.files.srcs, tool, FORMAT_EXTENSIONS[tool], strict = not tools)
+        sources = source_files(
+            ctx.files.srcs,
+            tool,
+            FORMAT_EXTENSIONS[tool],
+            strict = not tools,
+            templates = getattr(ctx.attr, "templates", False),
+        )
         if not sources:
             continue
         files.extend(sources.values())
@@ -70,6 +76,7 @@ def _attrs(standalone = False):
     else:
         attrs["configs"] = attr.string_keyed_label_dict(allow_files = True)
         attrs["ignores"] = attr.string_keyed_label_dict(allow_files = True)
+        attrs["templates"] = attr.bool()
         attrs["tools"] = attr.string_keyed_label_dict(allow_files = True, cfg = "exec", mandatory = True)
     return attrs
 
@@ -83,7 +90,7 @@ def clang_format(name, srcs, config = None, **kwargs):
     Args:
         name: Executable target name.
         srcs: Local C/C++ sources, headers or filegroups.
-        config: Style file label. Defaults to the bundled LLVM style.
+        config: Style file label. Defaults to the bundled Aobus style.
         **kwargs: Common rule attributes.
     """
     _clang_format(
@@ -107,7 +114,8 @@ def format(
         prettier_ignore = None,
         tags = None,
         visibility = None,
-        timeout = None):
+        timeout = None,
+        templates = False):
     """Declare a manual writer and a <name>_check suite of read-only tests.
 
     Args:
@@ -124,6 +132,7 @@ def format(
         tags: Tags for the writer and checks.
         visibility: Visibility of the writer and checks.
         timeout: Bazel timeout category for each check. Defaults to short.
+        templates: Include .py.in for Ruff and .h.in for clang-format. Templates must parse before expansion.
     """
     if not formatters or len({tool: True for tool in formatters}) != len(formatters):
         fail("Expected a nonempty list of distinct formatters")
@@ -157,6 +166,7 @@ def format(
         _format_test(
             name = check,
             srcs = srcs,
+            templates = templates,
             tools = {tool: selected[tool]},
             configs = {tool: configs[tool]} if tool in configs else {},
             ignores = {tool: ignores[tool]} if tool in ignores else {},
@@ -174,6 +184,7 @@ def format(
     _format(
         name = name,
         srcs = srcs,
+        templates = templates,
         tools = selected,
         configs = configs,
         ignores = ignores,

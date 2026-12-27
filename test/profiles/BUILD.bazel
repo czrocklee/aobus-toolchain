@@ -4,6 +4,22 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "core.cpp",
+    "main.cpp",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
+
 linux_profile(
     name = "profile",
     build_setting_default = "default",
@@ -40,6 +56,7 @@ profiled(
         "//conditions:default": [],
     }),
     profile = ":profile",
+    visibility = ["//:__pkg__"],
     deps = [":core"],
 )
 

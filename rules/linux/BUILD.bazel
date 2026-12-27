@@ -3,3 +3,22 @@ exports_files([
     "profiles.bzl",
     "sdk.bzl",
 ])
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "README.md",
+    "cxx.bzl",
+    "imports.bzl",
+    "profiles.bzl",
+    "profiles.md",
+    "sdk.bzl",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)

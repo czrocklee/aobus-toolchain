@@ -16,7 +16,26 @@ llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
 
 llvm_sdk(name = "local_llvm_sdk")
 
+linux_sdk = use_repo_rule("//rules/linux:sdk.bzl", "linux_sdk")
+
+linux_sdk(
+    name = "sdk",
+    dev_dependency = True,
+    manifest_env = "TIDY_SDK",
+)
+
+linux_sdk(
+    name = "test_sdk",
+    dev_dependency = True,
+    manifest_env = "TEST_SDK",
+)
+
 local_tool = use_repo_rule("//rules/private:source_tools.bzl", "local_tool")
+
+local_tool(
+    name = "format_alejandra",
+    tool = "alejandra",
+)
 
 local_tool(
     name = "format_buildifier",
@@ -26,11 +45,6 @@ local_tool(
 local_tool(
     name = "format_clang_format",
     tool = "clang-format",
-)
-
-local_tool(
-    name = "format_nixfmt",
-    tool = "nixfmt",
 )
 
 local_tool(
@@ -49,11 +63,31 @@ local_tool(
 )
 
 local_tool(
+    name = "format_taplo",
+    tool = "taplo",
+)
+
+local_tool(
     name = "actionlint",
     tool = "actionlint",
 )
 
 local_tool(
+    name = "deadnix",
+    tool = "deadnix",
+)
+
+local_tool(
+    name = "markdownlint",
+    tool = "markdownlint",
+)
+
+local_tool(
     name = "shellcheck",
     tool = "shellcheck",
+)
+
+local_tool(
+    name = "statix",
+    tool = "statix",
 )

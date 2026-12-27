@@ -1,0 +1,202 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//:script/checks.bzl", "source_manifests")
+load("//rules/analysis:defs.bzl", "clang_tidy_test")
+load("//rules/format:defs.bzl", "format")
+load("//rules/lint:defs.bzl", "lint")
+load("//rules/testing:defs.bzl", "python_process_test")
+
+# These two consumers generate most of their inputs in temporary workspaces.
+# .bazelignore keeps their BUILD files out of recursive builds and globs.
+filegroup(
+    name = "fixtures",
+    srcs = [
+        "test/format/BUILD.bazel",
+        "test/format/MODULE.bazel",
+        "test/format/driver.bzl",
+        "test/format/example.cpp",
+        "test/format/save_during_write.py",
+        "test/lint/BUILD.bazel",
+        "test/lint/MODULE.bazel",
+    ],
+)
+
+# Only declared names are safe to rewrite: Bazel wildcards include Git-ignored
+# files. Glob each package's list to omit deletions and files absent from archives.
+CHECKOUT_FILES = [
+    ".github/workflows/ci.yml",
+    ".markdownlint.json",
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "PLAN.md",
+    "README.md",
+    "RELEASING.md",
+    "REPO.bazel",
+    "nix/README.md",
+    "nix/offline.nix",
+    "nix/pinned.nix",
+    "ruff.toml",
+    "script/check-archive.sh",
+    "script/check-sources.py",
+    "script/check-upgrade.sh",
+    "script/checks.bzl",
+    "script/package.sh",
+    "shell.nix",
+    "test/analysis.py",
+    "test/catch.nix",
+    "test/consumer.sh",
+    "test/fixture.py",
+    "test/fixture.sh",
+    "test/format.py",
+    "test/lint.py",
+    "test/linux.sh",
+    "test/llvm.nix",
+    "test/offline.nix",
+    "test/prepare.sh",
+    "test/profiles.sh",
+    "test/reject.sh",
+    "test/suite.py",
+    "test/upgrade.py",
+]
+
+filegroup(
+    name = "sources",
+    srcs = [
+        ":fixtures",
+        "//rules/analysis:sources",
+        "//rules/format:sources",
+        "//rules/lint:sources",
+        "//rules/linux:sources",
+        "//rules/llvm:sources",
+        "//rules/private:sources",
+        "//rules/testing:sources",
+        "//test/analysis:sources",
+        "//test/consumer:sources",
+        "//test/linux:sources",
+        "//test/profiles:sources",
+        "//test/suite:sources",
+    ] + glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+)
+
+FORMATTERS = [
+    "alejandra",
+    "buildifier",
+    "clang-format",
+    "prettier",
+    "ruff",
+    "shfmt",
+    "taplo",
+]
+
+LINTERS = [
+    "actionlint",
+    "buildifier",
+    "deadnix",
+    "markdownlint",
+    "ruff",
+    "shellcheck",
+    "statix",
+    "taplo",
+]
+
+# Source checks need the main repository and its development SDKs.
+# Recursive queries follow even manual targets when this checkout is a dependency.
+_ = not repo_name() and [
+    format(
+        name = "format",
+        srcs = [":sources"],
+        formatters = FORMATTERS,
+        templates = True,
+    ),
+    lint(
+        name = "lint_sources",
+        srcs = [":sources"],
+        actionlint_shellcheck = True,
+        linters = LINTERS,
+        markdownlint_config = ".markdownlint.json",
+        ruff_config = "ruff.toml",
+        templates = True,
+    ),
+
+    # The forced include and formatter sample have no compile actions of their own.
+    cc_library(
+        name = "standalone",
+        srcs = [
+            "test/format/example.cpp",
+            "//test/analysis:forced.cpp",
+        ],
+        cxxopts = ["-std=c++20"],
+        tags = ["manual"],
+    ),
+    clang_tidy_test(
+        name = "lint_cpp",
+        size = "small",
+        extra_checks = [
+            "clang-analyzer-core.*",
+            "clang-analyzer-cplusplus.*",
+        ],
+        headers = {
+            "//test/analysis:core.h": "test/analysis/core.cpp",
+            "//test/analysis:input.h": "test/analysis/core.cpp",
+            "//test/analysis:unused.h": "test/analysis/core.cpp",
+            "//test/suite:value.h": "test/suite/value.cpp",
+        },
+        tags = ["manual"],
+        targets = [
+            ":standalone",
+            "//test/analysis:app",
+            "//test/analysis:default_stdlib",
+            "//test/consumer:app",
+            "//test/consumer:libProbe.so",
+            "//test/linux:app",
+            "//test/profiles:app",
+            "//test/suite:app",
+            "//test/suite:unit",
+        ],
+    ),
+    test_suite(
+        name = "lint",
+        tags = ["manual"],
+        tests = [
+            ":lint_cpp",
+            ":lint_sources",
+        ],
+    ),
+    source_manifests(
+        name = "source_manifests",
+        testonly = True,
+        checks = [":format"] + [":format_check_" + tool.replace("-", "_") for tool in FORMATTERS] + [":lint_sources_" + tool for tool in LINTERS],
+        tags = ["manual"],
+        tidy = ":lint_cpp",
+    ),
+
+    # The Git index and untracked files are not Bazel inputs. Only this test
+    # needs access to the checkout and must run even on a fully cached build.
+    python_process_test(
+        name = "source_coverage",
+        size = "small",
+        data = [":source_manifests"],
+        env_inherit = [
+            "HOME",
+            "PATH",
+            "XDG_CONFIG_HOME",
+        ],
+        script = "script/check-sources.py",
+        tags = [
+            "external",
+            "local",
+            "manual",
+        ],
+    ),
+    test_suite(
+        name = "verify",
+        tags = ["manual"],
+        tests = [
+            ":format_check",
+            ":lint",
+            ":source_coverage",
+        ],
+    ),
+]

@@ -4,8 +4,41 @@ load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load(":driver.bzl", "shell_driver")
+load("//:test/format/driver.bzl", "shell_driver")
 load(":variant.bzl", "optimized")
+
+exports_files(
+    [
+        "core.h",
+        "forced.cpp",
+        "input.h",
+        "unused.h",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "app.cpp",
+    "checks.yaml",
+    "core.cpp",
+    "core.h",
+    "forced.cpp",
+    "input.h",
+    "stdlib.cpp",
+    "unused.h",
+    "variant.bzl",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
 
 linux_profile(
     name = "profile",
@@ -26,115 +59,7 @@ cc_library(
         ":header",
     ],
     include_prefix = "api",
-)
-
-profiled(
-    cc_library,
-    name = "core",
-    srcs = ["core.cpp"],
-    hdrs = ["core.h"],
-    cxxopts = ["-std=c++26"],
-    implementation_deps = [
-        ":detail",
-        "@sdk//:numbers",
-    ],
-    linkstatic = True,
-    local_defines = ["LOCAL_VALUE=7"],
-    profile = ":profile",
-)
-
-cc_binary(
-    name = "app",
-    srcs = ["app.cpp"],
-    cxxopts = ["-std=c++20"],
-    deps = [":core"],
-)
-
-clang_tidy_plugin(
-    name = "libProbe.so",
-    srcs = ["Probe.cpp"],
-)
-
-genrule(
-    name = "source",
-    outs = ["generated.c++"],
-    cmd = "echo 'static_assert(mode == 202002L); int *ptr = 0;' >$@",
-)
-
-genrule(
-    name = "selected_header",
-    outs = [
-        "selected.h",
-        "second.h",
-    ],
-    cmd = """if [ "$(COMPILATION_MODE)" = opt ]; then p=0; else p=nullptr; fi
-echo "int *ptr = $$p;" >$(@D)/selected.h
-echo "int *other = $$p;" >$(@D)/second.h""",
-)
-
-cc_library(
-    name = "generated",
-    srcs = [":source"],
-    hdrs = [":selected_header"],
-    additional_compiler_inputs = ["forced.cpp"],
-    copts = [
-        "-include",
-        "$(execpath forced.cpp)",
-    ],
-    cxxopts = ["-std=c++20"],
-)
-
-compile_commands(
-    name = "raw",
-    tags = None,
-    targets = [
-        ":app",
-        ":generated",
-    ],
-)
-
-compile_commands(
-    name = "commands",
-    clang_tools = True,
-    targets = [
-        ":app",
-        ":core",
-        ":generated",
-    ],
-)
-
-optimized(
-    name = "optimized_core",
-    deps = [":core"],
-)
-
-optimized(
-    name = "optimized_generated",
-    deps = [":generated"],
-)
-
-cc_library(
-    name = "default_stdlib",
-    srcs = ["stdlib.cpp"],
-    linkstatic = True,
-)
-
-cc_library(
-    name = "libcxx",
-    srcs = ["stdlib.cpp"],
-    cxxopts = ["-stdlib=libc++"],
-    linkstatic = True,
-    local_defines = ["EXPECT_LIBCXX"],
-)
-
-cc_library(
-    name = "override_stdlib",
-    srcs = ["stdlib.cpp"],
-    cxxopts = [
-        "-stdlib=libc++",
-        "--stdlib=libstdc++",
-    ],
-    linkstatic = True,
+    strip_include_prefix = ".",
 )
 
 STDLIB_TARGETS = [
@@ -143,69 +68,224 @@ STDLIB_TARGETS = [
     ":override_stdlib",
 ]
 
-compile_commands(
-    name = "stdlib_commands",
-    clang_tools = True,
-    targets = STDLIB_TARGETS,
-)
+# Recursive checkout builds must work without the fixture SDK or Clang flags.
+CHECKOUT_TAGS = ["manual"] if package_name() else []
 
-clang_tidy(
-    name = "stdlib_tidy",
-    config = "builtin.yaml",
-    targets = STDLIB_TARGETS,
-)
-
-shell_driver(
-    name = "wrapped_tidy",
-    tool = "shell-tool",
-)
-
-clang_tidy(
-    name = "builtin",
-    config = "builtin.yaml",
-    headers = {
-        "second.h": "generated.c++",
-        "selected.h": "generated.c++",
-    },
-    host = ":wrapped_tidy",
-    tags = None,
-    targets = [
-        ":core",
-        ":optimized_core",
-        ":optimized_generated",
-    ],
-)
-
-clang_tidy(
-    name = "ambiguous",
-    config = "builtin.yaml",
-    headers = {"unused.h": "core.cpp"},
-    host = ":wrapped_tidy",
-    targets = [
-        ":core",
-        ":optimized_core",
-    ],
-)
-
-clang_tidy_test(
-    name = "lint",
-    size = "small",
-    config = "checks.yaml",
-    headers = {"unused.h": "core.cpp"},
-    plugin = ":libProbe.so",
-    targets = [":app"],
-)
-
-lint(
-    name = "scripts",
-    srcs = ["check.py"],
-    linters = ["ruff"],
-)
-
-test_suite(
-    name = "verify",
-    tests = [
-        ":lint",
-        ":scripts",
-    ],
-)
+_ = not repo_name() and [
+    profiled(
+        cc_library,
+        name = "core",
+        srcs = ["core.cpp"],
+        hdrs = ["core.h"],
+        cxxopts = ["-std=c++26"],
+        implementation_deps = [
+            ":detail",
+            "@sdk//:numbers",
+        ],
+        linkstatic = True,
+        local_defines = ["LOCAL_VALUE=7"],
+        profile = ":profile",
+        tags = CHECKOUT_TAGS,
+    ),
+    cc_binary(
+        name = "app",
+        srcs = ["app.cpp"],
+        cxxopts = ["-std=c++20"],
+        tags = CHECKOUT_TAGS,
+        visibility = ["//:__pkg__"],
+        deps = [":core"],
+    ),
+    genrule(
+        name = "source",
+        outs = ["generated.c++"],
+        cmd = "echo 'static_assert(kMode == 202002L); int *ptr = 0;' >$@",
+    ),
+    genrule(
+        name = "selected_header",
+        outs = [
+            "selected.h",
+            "second.h",
+        ],
+        cmd = """if [ "$(COMPILATION_MODE)" = opt ]; then p=0; else p=nullptr; fi
+echo "int *ptr = $$p;" >$(@D)/selected.h
+echo "int *other = $$p;" >$(@D)/second.h""",
+    ),
+    cc_library(
+        name = "generated",
+        srcs = [":source"],
+        hdrs = [":selected_header"],
+        additional_compiler_inputs = ["forced.cpp"],
+        copts = [
+            "-include",
+            "$(execpath forced.cpp)",
+        ],
+        cxxopts = ["-std=c++20"],
+    ),
+    compile_commands(
+        name = "raw",
+        tags = None,
+        targets = [
+            ":app",
+            ":generated",
+        ],
+    ),
+    compile_commands(
+        name = "commands",
+        clang_tools = True,
+        targets = [
+            ":app",
+            ":core",
+            ":generated",
+        ],
+    ),
+    optimized(
+        name = "optimized_core",
+        tags = CHECKOUT_TAGS,
+        deps = [":core"],
+    ),
+    optimized(
+        name = "optimized_generated",
+        deps = [":generated"],
+    ),
+    cc_library(
+        name = "default_stdlib",
+        srcs = ["stdlib.cpp"],
+        linkstatic = True,
+        visibility = ["//:__pkg__"],
+    ),
+    cc_library(
+        name = "override_stdlib",
+        srcs = ["stdlib.cpp"],
+        cxxopts = [
+            "-stdlib=libc++",
+            "--stdlib=libstdc++",
+        ],
+        linkstatic = True,
+        tags = CHECKOUT_TAGS,
+    ),
+] + ([] if package_name() else [
+    # Only the isolated consumer supplies the extra files and dual-stdlib toolchain.
+    clang_tidy_plugin(
+        name = "libProbe.so",
+        srcs = ["Probe.cpp"],
+    ),
+    cc_library(
+        name = "libcxx",
+        srcs = ["stdlib.cpp"],
+        cxxopts = ["-stdlib=libc++"],
+        linkstatic = True,
+        local_defines = ["EXPECT_LIBCXX"],
+    ),
+    compile_commands(
+        name = "stdlib_commands",
+        clang_tools = True,
+        targets = STDLIB_TARGETS,
+    ),
+    clang_tidy(
+        name = "stdlib_tidy",
+        config = "builtin.yaml",
+        targets = STDLIB_TARGETS,
+    ),
+    shell_driver(
+        name = "wrapped_tidy",
+        tool = "shell-tool",
+    ),
+    clang_tidy(
+        name = "builtin",
+        config = "builtin.yaml",
+        headers = {
+            "second.h": "generated.c++",
+            "selected.h": "generated.c++",
+        },
+        host = ":wrapped_tidy",
+        tags = None,
+        targets = [
+            ":core",
+            ":optimized_core",
+            ":optimized_generated",
+        ],
+    ),
+    clang_tidy(
+        name = "ambiguous",
+        config = "builtin.yaml",
+        headers = {"unused.h": "core.cpp"},
+        host = ":wrapped_tidy",
+        targets = [
+            ":core",
+            ":optimized_core",
+        ],
+    ),
+    cc_library(
+        name = "policy_samples",
+        srcs = [
+            "policy.cpp",
+            "test/sample.cpp",
+        ],
+        additional_compiler_inputs = [
+            "test/errno.h",
+            "test/errnoXh",
+        ],
+    ),
+    clang_tidy(
+        name = "auto_policy",
+        headers = {
+            "core/audio/src/test/deep.h": "test/sample.cpp",
+            "frontend/ui/testing/sample.h": "policy.cpp",
+            "public.h": "test/sample.cpp",
+            "test/lint/fixture/sample.h": "test/sample.cpp",
+        },
+        targets = [":policy_samples"],
+    ),
+    clang_tidy_test(
+        name = "strict_policy",
+        size = "small",
+        profile = "strict",
+        tags = ["manual"],
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "relaxed_policy",
+        extra_checks = [
+            "consumer-probe",
+            "modernize-avoid-c-arrays",
+            "readability-identifier-length",
+        ],
+        plugin = ":libProbe.so",
+        profile = "relaxed",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "conflicting_policy",
+        config = "builtin.yaml",
+        profile = "strict",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy_test(
+        name = "conflicting_auto",
+        size = "small",
+        config = "builtin.yaml",
+        profile = "auto",
+        tags = ["manual"],
+        targets = [":policy_samples"],
+    ),
+    clang_tidy_test(
+        name = "lint",
+        size = "small",
+        config = "checks.yaml",
+        headers = {"unused.h": "core.cpp"},
+        plugin = ":libProbe.so",
+        targets = [":app"],
+    ),
+    lint(
+        name = "scripts",
+        srcs = ["check.py"],
+        linters = ["ruff"],
+    ),
+    test_suite(
+        name = "verify",
+        tests = [
+            ":lint",
+            ":scripts",
+        ],
+    ),
+])

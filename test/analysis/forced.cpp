@@ -1,1 +1,1 @@
-constexpr auto mode = __cplusplus;
+constexpr auto kMode = __cplusplus;

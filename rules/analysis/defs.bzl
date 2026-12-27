@@ -102,16 +102,193 @@ def compile_commands(name, targets, **kwargs):
         **kwargs
     )
 
-def _report(ctx, unit, main, tools, options, verified):
+# The test policy only removes checks from the shared Aobus baseline.
+_RELAXED = [
+    "-performance-inefficient-string-concatenation",
+    "-bugprone-unchecked-optional-access",
+    "-bugprone-unused-return-value",
+    "-cppcoreguidelines-avoid-c-arrays",
+    "-cppcoreguidelines-pro-type-reinterpret-cast",
+    "-cppcoreguidelines-pro-type-vararg",
+    "-portability-template-virtual-member-function",
+    "-modernize-avoid-c-arrays",
+    "-modernize-use-designated-initializers",
+    "-readability-function-cognitive-complexity",
+    "-readability-identifier-length",
+    "-readability-magic-numbers",
+]
+
+def _project_path(file):
+    # In the default layout even a local genrule's external/foo.h has a ../ short_path.
+    return file.path.removeprefix(file.root.path + "/")
+
+def _profile(ctx, main):
+    if ctx.file.config:
+        return "custom"
+    if ctx.attr.profile and ctx.attr.profile != "auto":
+        return ctx.attr.profile
+
+    # Classify the file under inspection, not the root target or a header's owner.
+    path = _project_path(main)
+    if path.startswith("test/lint/fixture/"):
+        return "strict"
+    parts = path.split("/", 3)
+    if len(parts) == 4 and parts[0] in ("app", "core", "frontend"):
+        parts = parts[2:]
+    return "relaxed" if len(parts) > 1 and parts[0] in ("test", "testing") else "strict"
+
+def _regex_literal(path):
+    return "".join(["\\" + c if c in "\\.^$|?*+()[]{}" else c for c in path.elems()])
+
+def _exclude_option(patterns):
+    exclude = "^([.]/)?(" + "|".join(patterns) + ")" if patterns else ""
+    return "--exclude-header-filter=" + exclude
+
+def _mixed_filter(policy, expander):
+    # Filter diagnostic paths, not lookups. A VFS overlay resolves
+    # missing/../x.h even when the compiler cannot traverse missing/.
+    sep = "/+([.]/+)*"
+    child = sep + "([^./]|[.][^./]|[.][.][^/])[^/]*"
+    parent = sep + "[.][.]"
+    depth = policy.depth
+    for tree in policy.trees:
+        for file in expander.expand(tree):
+            depth = max(depth, file.path.count("/"))
+
+    # Allow balanced trips like sub/nested/../.. between path components,
+    # including before the tree (public/../include/tree). An unmatched ..
+    # can escape to a project header and must not be filtered out.
+    visits = ""
+    for _ in range(depth):
+        visits = "(" + child + visits + parent + ")*"
+    step = visits + sep
+    paths = []
+    for directory, names in policy.mixed.items():
+        prefix = step.join([_regex_literal(part) for part in directory.split("/")])
+        paths.append(prefix + step + "(" + "|".join([_regex_literal(name) for name in names]) + ")")
+
+    # LLVM compiles large filters much faster with one shared end anchor.
+    descendants = "(" + "|".join(paths) + ")(" + visits + child + ")*$"
+    return json.encode(_exclude_option(policy.patterns + [descendants]))
+
+def _header_policy(ctx, unit):
+    aliases = {file: True for file in unit.external_aliases.to_list()}
+    sibling = Label("@bazel_tools").workspace_root.startswith("../")
+    external = {}
+    local_dirs = {}
+    headers = unit.headers.to_list()
+    for file in headers:
+        repo = file.owner.workspace_root
+        if file.is_source:
+            if repo:
+                external.setdefault(repo, [])
+            continue
+        if repo:
+            root = file.root.path if sibling else file.root.path + "/" + repo
+        elif file.short_path.startswith("../"):
+            # A local genrule can share external/<repo>/ with external outputs.
+            root = file.root.path + "/external/" + file.short_path.split("/", 2)[1]
+        elif aliases and "/_virtual_includes/" in file.path:
+            root = file.path.partition("/_virtual_includes/")[0] + "/_virtual_includes"
+        else:
+            continue
+        if repo or file in aliases:
+            external.setdefault(root, []).append(file)
+        else:
+            directory = root
+            local_dirs[directory] = True
+            for part in file.path[len(root) + 1:].split("/")[:-1]:
+                directory += "/" + part
+                local_dirs[directory] = True
+
+    if not (sibling or local_dirs or aliases):
+        return struct(options = [], inputs = [])  # The bundled filter matches this layout.
+
+    patterns = []
+    mixed = {}
+    trees = []
+    for root, files in external.items():
+        if root not in local_dirs:
+            patterns.append(_regex_literal(root) + "/")
+            continue
+
+        # Stop at the first component that contains no project headers. A
+        # forwarded library with thousands of files often needs just one entry.
+        for file in files:
+            if file.is_directory:
+                trees.append(file)
+            directory = root
+            for name in file.path[len(root) + 1:].split("/"):
+                child = directory + "/" + name
+                if child not in local_dirs:
+                    mixed.setdefault(directory, {})[name] = True
+                    break
+                directory = child
+    if not mixed:
+        return struct(options = [_exclude_option(patterns)], inputs = [])
+
+    # Large filters exceed Linux's single-argument limit. LLVM's response parser
+    # needs doubled backslashes even inside quotes.
+    params = ctx.actions.declare_file(ctx.label.name + "/" + unit.object.path + ".params")
+    args = ctx.actions.args()
+    args.set_param_file_format("multiline")
+
+    # Bound nested visits by header depth. Register trees as inputs so the
+    # callback can measure their contents without listing them in the filter.
+    depth = max([file.path.count("/") for file in headers])
+    policy = struct(trees = trees, mixed = mixed, patterns = patterns, depth = depth)
+    args.add_all(trees, map_each = lambda _: None, allow_closure = True)
+    args.add_all([policy], map_each = _mixed_filter)
+    ctx.actions.write(params, args)
+    return struct(options = ["@" + params.path], inputs = [params])
+
+def _tidy_command(ctx, profile):
+    config = ctx.file.config or ctx.file._strict
+    runner = ctx.attr.host[DefaultInfo].files_to_run
+    host = runner.executable or single_file(ctx.attr.host)
+    tools = [runner if runner.executable else host]
+    options = ["./" + host.path, "--use-color=false", "--config-file=" + config.path]
+    if ctx.file.plugin:
+        tools.append(ctx.file.plugin)
+        options.append("--load=./" + ctx.file.plugin.path)
+    checks = (_RELAXED if profile == "relaxed" else []) + ctx.attr.extra_checks
+    if checks:
+        # clang-tidy uses only the last --checks flag, appended to the YAML checks.
+        options.append("--checks=" + ",".join(checks))
+
+    verified = ctx.actions.declare_file(ctx.label.name + "." + profile + ".verified")
+    ctx.actions.run_shell(
+        tools = tools,
+        inputs = [config],
+        outputs = [verified],
+        arguments = [verified.path] + options,
+        command = 'out=$1; shift; "$@" --verify-config && : >"$out"',
+        mnemonic = "AobusClangTidyConfig",
+    )
+    return struct(tools = tools, options = options, inputs = [config, verified])
+
+def _report(ctx, unit, main, commands, policies):
+    profile = _profile(ctx, main)
+    if profile not in commands:
+        commands[profile] = _tidy_command(ctx, profile)
+    command = commands[profile]
+    options = list(command.options)
+    inputs = command.inputs + [main]
+    if not ctx.file.config:
+        if unit.headers not in policies:
+            policies[unit.headers] = _header_policy(ctx, unit)
+        policy = policies[unit.headers]
+        options.extend(policy.options)
+        inputs.extend(policy.inputs)
     flags, _ = _clang_args(unit, tidy = True)
     path = unit.object.path.removeprefix(ctx.bin_dir.path + "/")
     if main != unit.source:
         flags.extend(["-x", "c++-header"])
-        path = "headers/" + main.short_path
+        path = "headers/" + _project_path(main)
     report = ctx.actions.declare_file(ctx.label.name + "/" + path + ".log")
     ctx.actions.run_shell(
-        tools = tools,
-        inputs = depset([verified, ctx.file.config, main], transitive = [unit.inputs]),
+        tools = command.tools,
+        inputs = depset(inputs, transitive = [unit.inputs]),
         outputs = [report],
         arguments = [report.path] + options + [main.path, "--"] + flags,
         command = """out=$1; shift
@@ -145,39 +322,27 @@ def _header_input(unit, header, generated):
     fail("Expected one generated %s in the inputs of %s" % (header.short_path, unit.object.path))
 
 def _tidy_reports(ctx):
+    if ctx.file.config and ctx.attr.profile:
+        fail("Choose either a built-in profile or a custom config")
     units = compile_units(ctx)
-    runner = ctx.attr.host[DefaultInfo].files_to_run
-    host = runner.executable or single_file(ctx.attr.host)
-    tools = [runner if runner.executable else host]
-    options = ["./" + host.path, "--use-color=false", "--config-file=" + ctx.file.config.path]
-    if ctx.file.plugin:
-        tools.append(ctx.file.plugin)
-        options.append("--load=./" + ctx.file.plugin.path)
-    verified = ctx.actions.declare_file(ctx.label.name + ".verified")
-    ctx.actions.run_shell(
-        tools = tools,
-        inputs = [ctx.file.config],
-        outputs = [verified],
-        arguments = [verified.path] + options,
-        command = 'out=$1; shift; "$@" --verify-config && : >"$out"',
-        mnemonic = "AobusClangTidyConfig",
-    )
-    reports = [_report(ctx, unit, unit.source, tools, options, verified) for unit in units]
+    commands = {}
+    policies = {}
+    reports = [_report(ctx, unit, unit.source, commands, policies) for unit in units]
     if not ctx.attr.headers:
         return reports
 
     by_source = {}
     for unit in units:
-        by_source.setdefault(unit.source.short_path, []).append(unit)
+        by_source.setdefault(_project_path(unit.source), []).append(unit)
     generated = {}
     for header, owner in ctx.attr.headers.items():
         files = header.files.to_list()
         matches = by_source.get(owner, [])
-        if len(files) != 1 or files[0].short_path.startswith("../") or len(matches) != 1:
+        if len(files) != 1 or files[0].owner.repo_name or len(matches) != 1:
             fail("Expected one local header and one compile for %s: %s" % (header.label, owner))
         unit = matches[0]
         main = _header_input(unit, files[0], generated)
-        reports.append(_report(ctx, unit, main, tools, options, verified))
+        reports.append(_report(ctx, unit, main, commands, policies))
     return reports
 
 def _tidy_impl(ctx):
@@ -210,11 +375,14 @@ for path in reports:
     )]
 
 _TIDY_ATTRS = {
-    "config": attr.label(mandatory = True, allow_single_file = True),
+    "config": attr.label(allow_single_file = True),
+    "extra_checks": attr.string_list(),
     "headers": attr.label_keyed_string_dict(allow_files = True),
     "host": attr.label(default = "@local_llvm_sdk//:clang-tidy", cfg = "exec", allow_files = True),
     "plugin": attr.label(cfg = "exec", allow_single_file = True),
+    "profile": attr.string(values = ["auto", "strict", "relaxed"]),
     "targets": compile_targets(),
+    "_strict": attr.label(default = "//rules/analysis:strict.yaml", allow_single_file = True),
 }
 
 _clang_tidy = rule(implementation = _tidy_impl, attrs = _TIDY_ATTRS)
@@ -226,14 +394,14 @@ clang_tidy_test = rule(
     doc = "Build native clang-tidy reports and include their diagnostics in a Bazel test.",
 )
 
-def clang_tidy(name, targets, config, **kwargs):
+def clang_tidy(name, targets, config = None, **kwargs):
     """Declare manual clang-tidy reports without building the selected products.
 
     Args:
         name: Report target name.
         targets: Root C++ targets to analyze.
-        config: Explicit clang-tidy configuration file.
-        **kwargs: Optional plugin, host, headers or common rule attributes.
+        config: Optional configuration file instead of the built-in Aobus policies.
+        **kwargs: Optional profile (auto, strict, relaxed), extra_checks, plugin, host, headers or common rule attributes.
     """
     _clang_tidy(
         name = name,

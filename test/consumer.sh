@@ -3,7 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 source test/fixture.sh
-checks=$PWD/test/consumer
+checkout=$PWD
+checks=$checkout/test/consumer
 prepare consumer "$@"
 
 compiler=$(command -v clang)
@@ -19,10 +20,14 @@ reject_plugin() {
   expect_failure "$1" bzl build "${@:2}" //:libProbe.so
 }
 
+# Unlike the archive, a local override contains the development BUILD files.
+fixture_bazel query --lockfile_mode=error --repo_env="CLANG_INCLUDE_DIR=$work/missing" \
+  --override_module="aobus_toolchain=$checkout" 'deps(@aobus_toolchain//...)' >targets.log
+grep -Fx '@aobus_toolchain//:sources' targets.log
 fixture_bazel query \
   --lockfile_mode=error --repo_env="CLANG_INCLUDE_DIR=$work/missing" '@aobus_toolchain//...:*' >targets.log
 grep -Fx '@aobus_toolchain//rules/llvm:defs.bzl' targets.log
-bzl build --repo_env="CLANG_INCLUDE_DIR=$work/missing" //...
+bzl build --repo_env="CLANG_INCLUDE_DIR=$work/missing" --cxxopt=-DEXPECT_ASSERTIONS //...
 ./bazel-bin/app
 reject_plugin 'Missing clang-tidy headers' --repo_env="CLANG_INCLUDE_DIR=$work/missing"
 

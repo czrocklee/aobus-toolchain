@@ -2,19 +2,41 @@ load("@aobus_toolchain//rules/analysis:defs.bzl", "compile_commands")
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "Probe.cpp",
+    "app.cpp",
+    "check_commands.py",
+    "check_probe.py",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
+
 cc_binary(
     name = "app",
     srcs = ["app.cpp"],
     copts = ["-std=c++20"],
+    visibility = ["//:__pkg__"],
 )
 
-clang_tidy_plugin(
-    name = "libProbe.so",
-    srcs = ["Probe.cpp"],
-    deps = None,
-)
-
-compile_commands(
-    name = "plugin_commands",
-    targets = [":libProbe.so"],
-)
+# Recursive queries also follow manual targets into the host LLVM SDK.
+_ = not repo_name() and [
+    clang_tidy_plugin(
+        name = "libProbe.so",
+        srcs = ["Probe.cpp"],
+        visibility = ["//:__pkg__"],
+        deps = None,
+    ),
+    compile_commands(
+        name = "plugin_commands",
+        targets = [":libProbe.so"],
+    ),
+]

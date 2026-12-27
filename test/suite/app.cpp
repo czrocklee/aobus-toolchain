@@ -1,9 +1,13 @@
 #include "value.h"
-#include <cstdio>
 
-int main() {
-  int input;
-  if (std::scanf("%d", &input) != 1)
+#include <iostream>
+
+int main()
+{
+  int input{};
+  if (!(std::cin >> input))
+  {
     return 2;
-  std::printf("%d\n", score(input));
+  }
+  std::cout << score(input) << '\n';
 }

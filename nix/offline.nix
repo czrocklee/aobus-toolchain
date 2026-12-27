@@ -4,17 +4,15 @@
   bazel,
   jdk21_headless,
   cacert,
-}:
-{
+}: {
   src,
   targets,
   vendorHash,
-  repoEnv ? { },
-  buildFlags ? [ ],
+  repoEnv ? {},
+  buildFlags ? [],
   distdir ? null,
 }:
-assert targets != [ ];
-let
+assert targets != []; let
   setup = ''
     export HOME="$TMPDIR/home"
     export JAVA_HOME=${jdk21_headless}/lib/openjdk
@@ -40,26 +38,27 @@ let
     name = "bazel-${bazel.version}-vendor";
     inherit src;
     strictDeps = true;
-    nativeBuildInputs = [ cacert ];
+    nativeBuildInputs = [cacert];
     outputHash = vendorHash;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
     dontConfigure = true;
     dontInstall = true;
     dontFixup = true;
-    buildPhase = setup + ''
-      mkdir -p "$out"
-      bzl vendor --vendor_dir="$out" ${flags} \
-        ${lib.optionalString (distdir != null) (lib.escapeShellArg "--distdir=${distdir}")} ${labels}
-      rm -f "$out/bazel-external"
-      if [[ -n $(find "$out" -type l -print -quit) ]]; then
-        echo "Cannot freeze a vendor tree containing symlinks" >&2
-        exit 1
-      fi
-    '';
+    buildPhase =
+      setup
+      + ''
+        mkdir -p "$out"
+        bzl vendor --vendor_dir="$out" ${flags} \
+          ${lib.optionalString (distdir != null) (lib.escapeShellArg "--distdir=${distdir}")} ${labels}
+        rm -f "$out/bazel-external"
+        if [[ -n $(find "$out" -type l -print -quit) ]]; then
+          echo "Cannot freeze a vendor tree containing symlinks" >&2
+          exit 1
+        fi
+      '';
   };
-in
-{
+in {
   inherit vendor;
   buildPhase = ''
     runHook preBuild

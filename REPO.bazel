@@ -1,0 +1,5 @@
+# A local_path_override can expose this checkout's Bazel output symlinks.
+ignore_directories([
+    "bazel-*",
+    "test/*/bazel-*",
+])

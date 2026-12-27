@@ -10,3 +10,20 @@ lcov_merger(
     tags = ["manual"],
     visibility = ["//visibility:public"],
 )
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "README.md",
+    "coverage.bzl",
+    "defs.bzl",
+    "python.sh",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)

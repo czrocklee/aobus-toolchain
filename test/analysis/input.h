@@ -1,2 +1,2 @@
-constexpr int expected = 7;
-constexpr int offset = 0;
+constexpr int kExpected = 7;
+constexpr int kOffset = 0;

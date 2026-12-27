@@ -1,6 +1,6 @@
 # Test a Bazel project in a Linux Nix sandbox
 
-[offline.nix](offline.nix) separates dependency downloads from the build. It targets native Linux C++ consumers of Bazel 9.2.0 and `rules_cc` 0.2.27. Use it from a Nix checkout of the rules; the small Starlark archive alone does not contain the Nix helper.
+[offline.nix](offline.nix) separates dependency downloads from the build. It targets native Linux C++ consumers of Bazel 9.2.0 and `rules_cc` 0.2.27. Use the same [Git revision](../RELEASING.md#choose-a-commit) for the helper and the Bazel rules.
 
 ## Run the fixture
 
@@ -17,7 +17,9 @@ The [fixture](../test/offline.nix) runs a C++26 SDK smoke test, [Catch2 and Pyth
 
 ## Use the helper
 
-Use `pkgs.callPackage ./nix/offline.nix { bazel = pkgs.bazel_9; }` with a package set that supplies Bazel 9.2.0. A consumer with a different compiler snapshot can supply `bazel` and `jdk21_headless` from a separate tool snapshot. Keep the consumer's `stdenv` for both derivations.
+Fetch the pinned toolchain source with Nix before entering the sandbox. In the consumer's Nix build copy, replace `git_override` with a `local_path_override` pointing at the toolchain's store path. This keeps the Git checkout out of the vendor tree, which cannot contain symlinks. Use the same prepared consumer source for both phases. The [fixture](../test/offline.nix) appends a local override because its input module has no existing override.
+
+Use `pkgs.callPackage ./nix/offline.nix { bazel = pkgs.bazel_9; }` from the pinned toolchain root with a package set that supplies Bazel 9.2.0. A consumer with a different compiler snapshot can supply `bazel` and `jdk21_headless` from a separate tool snapshot. Keep the consumer's `stdenv` for both derivations.
 
 Call the returned function with:
 

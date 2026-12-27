@@ -4,22 +4,70 @@ visibility(["//", "//rules/analysis", "//rules/format", "//rules/lint"])
 
 _SHELL = ["sh", "bash", "bats"]
 FORMAT_EXTENSIONS = {
+    "alejandra": ["nix"],
     "buildifier": ["bazel", "bzl"],
     "clang-format": ["c", "C", "cc", "cpp", "cxx", "c++", "h", "H", "hh", "hpp", "hxx", "h++", "inc", "inl", "ipp", "tpp", "cppm", "ixx", "m", "mm", "def"],
-    "nixfmt": ["nix"],
-    "prettier": ["md", "mdx", "json", "jsonc", "yaml", "yml", "css", "scss", "less", "html", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"],
+    "prettier": [
+        "cjs",
+        "css",
+        "cts",
+        "gql",
+        "graphql",
+        "graphqls",
+        "handlebars",
+        "hbs",
+        "htm",
+        "html",
+        "js",
+        "json",
+        "json5",
+        "jsonc",
+        "jsx",
+        "less",
+        "markdown",
+        "md",
+        "mdown",
+        "mdwn",
+        "mdx",
+        "mjml",
+        "mjs",
+        "mkd",
+        "mkdn",
+        "mkdown",
+        "mts",
+        "pcss",
+        "postcss",
+        "scss",
+        "ts",
+        "tsx",
+        "vue",
+        "xhtml",
+        "yaml",
+        "yml",
+    ],
     "ruff": ["py", "pyi"],
     "shfmt": _SHELL,
+    "taplo": ["toml"],
 }
 
 LINT_EXTENSIONS = {
     "actionlint": ["yaml", "yml"],
     "buildifier": FORMAT_EXTENSIONS["buildifier"],
+    "deadnix": FORMAT_EXTENSIONS["alejandra"],
+    "markdownlint": ["md", "markdown"],
     "ruff": FORMAT_EXTENSIONS["ruff"],
     "shellcheck": _SHELL,
+    "statix": FORMAT_EXTENSIONS["alejandra"],
+    "taplo": FORMAT_EXTENSIONS["taplo"],
 }
 
-def source_files(srcs, tool, extensions, strict = False):
+_BASENAMES = {
+    "buildifier": ("BUILD", "WORKSPACE"),
+    "prettier": (".clang-format", ".clang-tidy", ".clangd", ".prettierrc"),
+}
+_TEMPLATE_SUFFIXES = {"clang-format": ".h.in", "ruff": ".py.in"}
+
+def source_files(srcs, tool, extensions, strict = False, templates = False):
     """Select unique local files for one tool.
 
     Args:
@@ -27,14 +75,17 @@ def source_files(srcs, tool, extensions, strict = False):
         tool: Formatter or linter name.
         extensions: File extensions accepted by this tool.
         strict: Require a nonempty C/C++ list for standalone clang-format.
+        templates: Include unexpanded templates supported by this tool.
 
     Returns:
         Source files keyed by workspace path.
     """
     files = {}
+    names = _BASENAMES.get(tool, ())
+    suffix = _TEMPLATE_SUFFIXES.get(tool) if templates else None
     for src in srcs:
-        match = src.extension in extensions
-        if tool == "buildifier" and src.basename in ("BUILD", "WORKSPACE"):
+        match = src.extension in extensions or src.basename in names
+        if suffix and src.basename.endswith(suffix):
             match = True
         if tool == "actionlint" and src.short_path.rpartition("/")[0] != ".github/workflows":
             match = False

@@ -1,1 +1,4 @@
-int *value;
+struct Example
+{
+  int const* value = nullptr;
+};

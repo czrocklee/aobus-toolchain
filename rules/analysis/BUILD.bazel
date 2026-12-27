@@ -1,9 +1,16 @@
 load(":includes.bzl", "fixture_includes")
+load(":options.bzl", "clang_tidy_options")
 
 exports_files([
     "defs.bzl",
     "fixtures.bzl",
 ])
+
+clang_tidy_options(
+    name = "options",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
 
 fixture_includes(
     name = "fixture_includes",
@@ -12,10 +19,7 @@ fixture_includes(
 )
 
 exports_files(
-    [
-        "database.py.in",
-        "strict.yaml",
-    ],
+    ["database.py.in"],
     visibility = ["//visibility:private"],
 )
 
@@ -27,7 +31,7 @@ CHECKOUT_FILES = [
     "defs.bzl",
     "fixtures.bzl",
     "includes.bzl",
-    "strict.yaml",
+    "options.bzl",
 ]
 
 filegroup(

@@ -1,4 +1,4 @@
-load("@aobus_toolchain//rules/analysis:defs.bzl", "compile_commands")
+load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy_options", "compile_commands")
 load("@aobus_toolchain//rules/cxx:defs.bzl", "cxx_mode")
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_host", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
@@ -40,6 +40,8 @@ cxx_mode(
     standard = 20,
     visibility = ["//:__pkg__"],
 )
+
+clang_tidy_options(name = "strict")
 
 filegroup(
     name = "sample",

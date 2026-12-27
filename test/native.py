@@ -82,7 +82,7 @@ def analyze(root, command, source="app.cpp"):
 
 
 def strict(root, tidy):
-    command = [tidy, f"--config-file={CHECKOUT / 'rules/analysis/strict.yaml'}"]
+    command = [tidy, "--config-file=bazel-bin/strict.json"]
     subprocess.run([*command, "--verify-config"], cwd=root, check=True)
     clean = analyze(root, command)
     assert clean.returncode == 0, clean
@@ -178,7 +178,7 @@ def exercise(work, tidy, flags):
 
     sdk_env = "WINDOWS_LLVM_SDK" if WINDOWS else "CLANG_INCLUDE_DIR"
     missing = f"--repo_env={sdk_env}={work / 'missing'}"
-    bazel("test", missing, "--test_output=errors", "//:native")
+    bazel("test", missing, "--test_output=errors", "//:native", "//:strict")
     bazel("run", missing, "//:app")
     banner = subprocess.check_output([tidy, "--version"], text=True)
     print(banner, flush=True)

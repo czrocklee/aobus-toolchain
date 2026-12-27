@@ -189,7 +189,12 @@ cc_library(
     srcs = ["includes.cpp", ":local"],
     implementation_deps = ["@dep", ":forwarded"],
 )
-clang_tidy(name = "strict_includes", targets = [":includes"], profile = "strict")
+clang_tidy(
+    name = "strict_includes",
+    targets = [":includes"],
+    options = ":policy_options",
+    profile = "strict",
+)
 clang_tidy(name = "relaxed_includes", targets = [":includes"], profile = "relaxed")
 clang_tidy(
     name = "custom_includes",
@@ -204,8 +209,10 @@ clang_tidy(
     headers = {"external/project/local.h": "includes.cpp"},
 )
 """)
+    # The baseline ignores 100. Removing its ignore list must expose local copies
+    # of this header without exposing the forwarded external copy.
     (dep / "dep.h").write_text(
-        "inline int dep_value() { return 42; }\ninline int *pointer() { return 0; }\n"
+        "inline int dep_value() { return 100; }\ninline int *pointer() { return 0; }\n"
     )
     (dep / "sub").mkdir()
     (dep / "sub/forward.h").write_text(
@@ -341,7 +348,8 @@ def check_profiles(root, bazel, log):
     bazel("build", "//:auto_policy", error=diagnostic)
     bazel("build", "//:relaxed_policy")
     # Explicit checks can re-enable a rule disabled by the relaxed profile.
-    production.write_text("int main() { bool const x = true; return x ? 0 : 1; }\n")
+    short_name = "int main() { bool const x = true; return x ? 42 : 1; }\n"
+    production.write_text(short_name)
     bazel(
         "build",
         "//:relaxed_policy",
@@ -349,13 +357,42 @@ def check_profiles(root, bazel, log):
     )
     production.write_text("int probeInput();\n")
     bazel("build", "//:relaxed_policy", error="[consumer-probe,-warnings-as-errors]")
-    sample.write_text("struct bad_name {};\n")
+    sample.write_text("struct bad_name {};\n" + short_name)
     production.write_text(clean)
     bazel(
         "build",
         "//:auto_policy",
         error="[readability-identifier-naming,-warnings-as-errors]",
     )
+    # In test/sample.cpp, options disable naming, the relaxed profile disables
+    # magic numbers again, and extra_checks re-enables identifier length.
+    production.write_text(
+        "#define DEBUG_TRACE(x) ((x) + 1)\n#define TRACE_OK(x) ((x) + 1)\n" + clean
+    )
+    bazel("test", "//:custom_policy")
+    config = json.loads((root / "bazel-bin/policy_options.json").read_text())
+    options = config["CheckOptions"]
+    assert options["readability-identifier-length.MinimumVariableNameLength"] == "2"
+    assert options["readability-identifier-naming.MethodIgnoredRegexp"] == ""
+    assert "readability-magic-numbers.IgnoredIntegerValues" not in options
+    output = (root / "bazel-testlogs/custom_policy/test.log").read_text()
+    assert output.count("[cppcoreguidelines-macro-usage]") == 1, output
+    assert "DEBUG_TRACE" in output, output
+    assert "[readability-identifier-length]" in output, output
+    assert "[readability-identifier-naming]" not in output, output
+    production.write_text(magic)
+    sample.write_text(
+        "struct Window { void GetAt(); void OnPaint(); void BadName(); };\n"
+    )
+    bazel("test", "//:report_only")
+    output = (root / "bazel-testlogs/report_only/test.log").read_text()
+    assert output.count("[readability-identifier-naming]") == 1, output
+    assert "method 'BadName'" in output, output
+    assert "[readability-magic-numbers]" in output, output
+    for target in ("//:options_as_config", "//:options_as_config_with_profile"):
+        bazel("build", target, error="via options, not config")
+    bazel("build", "//:raw_options", error="in options attribute")
+    bazel("build", "//:conflicting_options", error="config and options")
     for target in ("//:conflicting_policy", "//:conflicting_auto"):
         bazel(
             "build",
@@ -363,7 +400,7 @@ def check_profiles(root, bazel, log):
             error="Choose either a built-in profile or a custom config",
         )
     print(
-        "Passed: per-file and explicit clang-tidy profiles and plugin checks.",
+        "Passed: clang-tidy profiles, shared options and plugin checks.",
         flush=True,
     )
 

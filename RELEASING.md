@@ -29,7 +29,7 @@ Run this from the release revision. Before starting Bazel, the check requires bo
 
 Use [test/upgrade.py](test/upgrade.py) only for pin changes within the same module name and package layout. For the `aobus_rules` rename, follow the [pre-release migration](#upgrade-from-a-pre-release-snapshot) instead.
 
-CI runs the native test fixture against the checked archive and a temporary copy with only a comment added to `MODULE.bazel`. This exercises upgrade and rollback, not compatibility with a previous release.
+After the archive check, run `nix-shell --pure --run './script/check-upgrade.sh'` to repeat CI's [upgrade rehearsal](script/check-upgrade.sh). It checks that mismatched releases are rejected, then tests the archive and a temporary copy with only a comment added to `MODULE.bazel`. This exercises upgrade and rollback, not compatibility with a previous release.
 
 For a compatible upgrade, repeat the rehearsal with the consumer's actual previous archive and the downloaded release. Confirm the previous checksum matches the consumer's current pin. Both versions must support the fixture's public rules and the same lockfile.
 

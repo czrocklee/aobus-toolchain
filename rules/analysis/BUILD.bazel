@@ -7,3 +7,21 @@ exports_files(
     ],
     visibility = ["//visibility:private"],
 )
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "README.md",
+    "compiles.bzl",
+    "database.py.in",
+    "defs.bzl",
+    "strict.yaml",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)

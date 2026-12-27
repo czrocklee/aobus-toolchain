@@ -4,3 +4,19 @@ exports_files(
     ["lint.py.in"],
     visibility = ["//visibility:private"],
 )
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "README.md",
+    "defs.bzl",
+    "lint.py.in",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)

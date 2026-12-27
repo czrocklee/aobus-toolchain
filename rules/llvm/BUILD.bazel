@@ -4,3 +4,21 @@ exports_files(
     ["abi.h.in"],
     visibility = ["//visibility:private"],
 )
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "README.md",
+    "abi.bzl",
+    "abi.h.in",
+    "defs.bzl",
+    "sdk.bzl",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)

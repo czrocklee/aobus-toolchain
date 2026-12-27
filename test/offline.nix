@@ -28,7 +28,6 @@
   rules = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../BUILD.bazel
       ../MODULE.bazel
       (ruleFiles ../rules/analysis)
       ../rules/analysis/strict.yaml

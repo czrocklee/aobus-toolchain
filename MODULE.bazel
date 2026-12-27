@@ -16,6 +16,20 @@ llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
 
 llvm_sdk(name = "local_llvm_sdk")
 
+linux_sdk = use_repo_rule("//rules/linux:sdk.bzl", "linux_sdk")
+
+linux_sdk(
+    name = "sdk",
+    dev_dependency = True,
+    manifest_env = "TIDY_SDK",
+)
+
+linux_sdk(
+    name = "test_sdk",
+    dev_dependency = True,
+    manifest_env = "TEST_SDK",
+)
+
 local_tool = use_repo_rule("//rules/private:source_tools.bzl", "local_tool")
 
 local_tool(

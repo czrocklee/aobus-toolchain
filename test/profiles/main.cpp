@@ -4,17 +4,17 @@ static_assert(__cplusplus > 202302L);
 
 int answer(int index);
 
-int main(int argc, char**)
+int main(int argc, char** /*argv*/)
 {
 #ifdef __OPTIMIZE__
-  std::printf("optimized ");
+  std::fputs("optimized ", stdout);
 #else
-  std::printf("unoptimized ");
+  std::fputs("unoptimized ", stdout);
 #endif
 #ifdef NDEBUG
   std::puts("release");
 #else
   std::puts("assertions");
 #endif
-  return answer(argc == 1) == 42 ? 0 : 1;
+  return answer(static_cast<int>(argc == 1)) == 42 ? 0 : 1;
 }

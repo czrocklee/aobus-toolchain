@@ -37,6 +37,7 @@ if ! ./script/package.sh | cmp -s - "$archive"; then
   exit 1
 fi
 tar -xOzf "$archive" LICENSE | cmp - LICENSE
+tar -xOzf "$archive" BUILD.bazel | cmp - /dev/null
 
 python3 test/format.py "$archive" "$expected"
 python3 test/lint.py "$archive" "$expected"

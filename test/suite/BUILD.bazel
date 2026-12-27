@@ -5,6 +5,30 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
+exports_files(
+    ["value.h"],
+    visibility = ["//:__pkg__"],
+)
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "app.cpp",
+    "check.py",
+    "unit.cpp",
+    "value.cpp",
+    "value.h",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
+
 linux_profile(
     name = "profile",
     build_setting_default = "default",
@@ -20,13 +44,16 @@ profiled(
     profile = ":profile",
 )
 
-profiled(
+# The test SDK exists only in the main checkout and the isolated consumer.
+_ = not repo_name() and profiled(
     cc_test,
     name = "unit",
     size = "small",
     srcs = ["unit.cpp"],
     cxxopts = CXX26,
     profile = ":profile",
+    tags = ["manual"] if package_name() == "test/suite" else [],
+    visibility = ["//:__pkg__"],
     deps = [
         ":core",
         "@test_sdk//:catch2",
@@ -39,6 +66,7 @@ profiled(
     srcs = ["app.cpp"],
     cxxopts = CXX26,
     profile = ":profile",
+    visibility = ["//:__pkg__"],
     deps = [":core"],
 )
 

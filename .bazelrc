@@ -1,0 +1,10 @@
+common --lockfile_mode=error
+build --repo_env=PATH
+build --repo_env=CC=clang
+build --repo_env=CLANG_INCLUDE_DIR
+build --repo_env=TIDY_SDK
+build --repo_env=TEST_SDK
+build --action_env=PATH
+test --test_env=PATH
+test --test_output=errors
+test --keep_going

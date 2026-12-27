@@ -17,4 +17,9 @@ result = subprocess.run(
 )
 if result.stdout != "14\n":
     sys.exit(f"Unexpected score: {result.stdout!r}")
+overflow = subprocess.run(
+    [app.absolute()], input="2147483648\n", text=True, capture_output=True, check=False
+)
+if overflow.returncode != 2 or overflow.stdout:
+    sys.exit(f"Expected rejection of an out-of-range score input: {overflow}")
 print("Integration passed: score is 14")

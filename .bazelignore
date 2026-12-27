@@ -1,2 +1,3 @@
 dist
-test
+test/format
+test/lint

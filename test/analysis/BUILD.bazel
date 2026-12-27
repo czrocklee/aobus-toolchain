@@ -7,6 +7,39 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//:test/format/driver.bzl", "shell_driver")
 load(":variant.bzl", "optimized")
 
+exports_files(
+    [
+        "core.h",
+        "forced.cpp",
+        "input.h",
+        "unused.h",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+CHECKOUT_FILES = [
+    "BUILD.bazel",
+    "MODULE.bazel",
+    "app.cpp",
+    "checks.yaml",
+    "core.cpp",
+    "core.h",
+    "forced.cpp",
+    "input.h",
+    "stdlib.cpp",
+    "unused.h",
+    "variant.bzl",
+]
+
+filegroup(
+    name = "sources",
+    srcs = glob(
+        CHECKOUT_FILES,
+        allow_empty = True,
+    ),
+    visibility = ["//:__pkg__"],
+)
+
 linux_profile(
     name = "profile",
     build_setting_default = "default",

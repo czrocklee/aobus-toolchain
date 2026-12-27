@@ -4,7 +4,7 @@
 
 ## Shared infrastructure
 
-- Keep the `aobus_toolchain` module and lockfile at the repository root and the rules under `rules/`. Verify the [published archive](RELEASING.md) before requiring it in another project. Rehearse [pin-only upgrades and rollbacks](RELEASING.md#upgrade-or-roll-back-a-consumer) within the same layout. Test the [pre-release migration](RELEASING.md#upgrade-from-a-pre-release-snapshot) and its reversal separately. Repeat with the product's own tests and installed binaries.
+- Keep the `aobus_toolchain` module and lockfile at the repository root and the rules under `rules/`. Each consumer pins a [tested commit on `main`](RELEASING.md#choose-a-commit) in its root module. Verify [upgrades and rollbacks](RELEASING.md#upgrade-or-roll-back-a-consumer) with the product's own tests and installed binaries. Test [module migrations](RELEASING.md#migrate-an-older-consumer) and their reversal separately.
 - Start with upstream `rules_cc`. Share compiler discovery or registration only when a second project needs the same behavior. Keep upstream overrides and patches in each root.
 - [Switch between both LLVM installations](README.md#check-this-checkout) without cleaning the output base. Reject incompatible tools, headers and ABI flags. Keep the SDK optional for ordinary targets. Test [Linux profiles](rules/linux/profiles.md) against the effective flags, including package-manager wrappers. Check archive links, runtime instrumentation and execution tools separately before adding another compiler or platform.
 - Check [compile commands and native reports](rules/analysis/README.md) against the selected compiler and generated inputs. Measure executed actions after changing sources, headers, SDKs, build settings, plugins and check configuration. Each consumer owns its header mappings and chooses a built-in profile or custom configuration and any extra checks.
@@ -17,7 +17,7 @@
 
 Publish `@aobus_tidy//:plugin` as a manual target built with `clang_tidy_plugin`. The plugin needs `aobus_toolchain` as a regular module dependency so it also builds from a consumer. Keep the existing `:module`, `:sources` and `:headers` usable without the LLVM SDK. Do not make the toolchain depend on aobus-tidy.
 
-Consumers pin the two modules independently. Use `plugin = "@aobus_tidy//:plugin"` to load the plugin and `extra_checks = ["aobus-*"]` to enable its checks. Test this in an archive consumer with a known diagnostic. Review overlaps with LLVM checks before enabling the full family. Keep those choices in the consumer, not a plugin-specific toolchain flag.
+Consumers pin the two modules independently. Use `plugin = "@aobus_tidy//:plugin"` to load the plugin and `extra_checks = ["aobus-*"]` to enable its checks. Test both pins in a consumer with a known diagnostic. Review overlaps with LLVM checks before enabling the full family. Keep those choices in the consumer, not a plugin-specific toolchain flag.
 
 Migrate the project's fixtures, self-lint and source packaging to Bazel. Compare registration, option defaults and per-case diagnostics against the same revision built with CMake. Check header independence without a forced precompiled header. Replace the CMake consumer example and document the interface change before retiring CMake.
 

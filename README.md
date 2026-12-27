@@ -8,35 +8,27 @@ The C++ rules bundle the [Aobus formatting style](rules/format/README.md#choose-
 
 The tested platform is Linux x86-64 with Bazel 9.2.0, JDK 21 and upstream `rules_cc` 0.2.27. The [development shell](shell.nix) pins GCC 16 and Clang 23. Ordinary applications need neither LLVM development headers nor clang-tidy.
 
-For local development, point the application's root `MODULE.bazel` at this checkout, **not** its `rules/` subdirectory. No packaging step is required. Keep an existing `rules_cc` declaration if present.
+Pin a commit from `main` whose [CI run](https://github.com/czrocklee/aobus-toolchain/actions/workflows/ci.yml) passed. This project does not publish versioned releases or tags. Bazel needs Git on `PATH` and a trusted CA bundle to fetch the public repository over HTTPS.
+
+In the consumer's **root** `MODULE.bazel`, replace the placeholder with the [selected commit SHA](RELEASING.md#choose-a-commit). Keep an existing `rules_cc` declaration if present.
 
 ```starlark
 bazel_dep(name = "rules_cc", version = "0.2.27")
 bazel_dep(name = "aobus_toolchain")
 
+git_override(
+    module_name = "aobus_toolchain",
+    remote = "https://github.com/czrocklee/aobus-toolchain.git",
+    commit = "<full 40-character commit SHA>",
+)
+```
+
+For local development, replace `git_override` with `local_path_override` pointing at the checkout root, **not** `rules/`. Restore the Git pin before sharing the change.
+
+```starlark
 local_path_override(
     module_name = "aobus_toolchain",
     path = "/absolute/path/to/aobus-toolchain",
-)
-```
-
-To pin a commit without a local checkout, replace **only the override** with the following. Bazel needs Git to fetch the repository.
-
-```starlark
-git_override(
-    module_name = "aobus_toolchain",
-    remote = "<repository URL>",
-    commit = "<full Git commit ID>",
-)
-```
-
-For a [published release](RELEASING.md), Bazel can instead download the small rules archive and verify its SHA-256 without Git. Use one override at a time, in the root module only.
-
-```starlark
-archive_override(
-    module_name = "aobus_toolchain",
-    urls = ["<release URL>/aobus-rules.tar.gz"],
-    sha256 = "<64 lowercase hexadecimal digits>",
 )
 ```
 
@@ -64,11 +56,11 @@ Use these entry points from `@aobus_toolchain`. Labels starting with `//` below 
 - **Source tools:** load `format` and `clang_format` from `//rules/format:defs.bzl` and `lint` from `//rules/lint:defs.bzl`. The [format](rules/format/README.md) and [lint](rules/lint/README.md) guides describe the generated check labels. Override executables with `tools`, not by naming the module's host repositories.
 - **Tests and coverage:** load `python_process_test` from `//rules/testing:defs.bzl`. Use the target `@aobus_toolchain//rules/testing:lcov_merger` for [coverage](rules/testing/README.md#c-coverage).
 
-Other files and repositories are implementation details, even when Bazel can load them. This includes helpers used by generated SDK repositories, bundled style files and the Python launcher. The pre-release `//rules/format:tools.bzl` alias `local_formatter` remains available for compatibility only. New consumers should use the default `PATH` lookup or pass executable labels in `tools`.
+Other files and repositories are implementation details, even when Bazel can load them. This includes helpers used by generated SDK repositories, bundled style files and the Python launcher. The legacy `//rules/format:tools.bzl` alias `local_formatter` remains available for compatibility only. New consumers should use the default `PATH` lookup or pass executable labels in `tools`.
 
-The [Nix helper](nix/README.md) is separate from the Bazel archive. Import `nix/offline.nix` from a pinned checkout for its `vendor` and `buildPhase` outputs.
+For [offline Nix builds](nix/README.md#use-the-helper), import `nix/offline.nix` from the same pinned revision.
 
-If you already use a development snapshot, check the [pre-release migration notes](RELEASING.md#upgrade-from-a-pre-release-snapshot) before changing the pin.
+See [upgrades and rollbacks](RELEASING.md#upgrade-or-roll-back-a-consumer) before changing a pin. Consumers still using `aobus_rules` need the [module migration steps](RELEASING.md#migrate-an-older-consumer).
 
 ## Check this checkout
 
@@ -89,7 +81,7 @@ Add new files to `CHECKOUT_FILES` in their package's `BUILD.bazel`, or to `//:fi
 
 Only `//:source_coverage` always runs locally. It compares the configured tool manifests and clang-tidy actions with tracked files still present in the working tree and non-ignored untracked files. It also checks that the editor's `.clang-format` symlink points to the bundled style. The other tests cache independently. After a permission-only change, run `bazel test --nocache_test_results //:verify`: Bazel can reuse a cached result even when an executable bit changes. For a file that deliberately needs no source tool, review the [coverage exemptions](script/check-sources.py).
 
-To build the module including the manual coverage target and test the release archive on Linux x86-64:
+To build the module including the manual coverage target and run the [archive checks](RELEASING.md#what-the-archive-checks-cover) on Linux x86-64:
 
 ```sh
 nix-shell --pure --run 'bazel build //... //rules/testing:lcov_merger'

@@ -63,6 +63,7 @@ filegroup(
     srcs = [
         ":fixtures",
         "//rules/analysis:sources",
+        "//rules/cxx:sources",
         "//rules/format:sources",
         "//rules/lint:sources",
         "//rules/linux:sources",
@@ -150,6 +151,7 @@ _ = not repo_name() and [
             "//test/analysis:default_stdlib",
             "//test/consumer:app",
             "//test/consumer:libProbe.so",
+            "//test/consumer:native",
             "//test/linux:app",
             "//test/profiles:app",
             "//test/suite:app",

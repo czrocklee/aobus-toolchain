@@ -35,23 +35,27 @@ local_path_override(
 In your `BUILD.bazel`, set the language mode only on the targets that need it:
 
 ```starlark
-load("@aobus_toolchain//rules/linux:cxx.bzl", "CXX26")
+load("@aobus_toolchain//rules/cxx:defs.bzl", "cxx_mode")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 
-cc_binary(
+cxx_mode(
+    cc_binary,
     name = "app",
     srcs = ["main.cpp"],
-    cxxopts = CXX26,
+    standard = 26,
 )
 ```
 
-`bazel build //:app` uses the consumer's compiler. `CXX26` sets the standard for C++ sources only. It does not choose warnings, optimization, exception handling or RTTI. See the [SDK example](test/linux/BUILD.bazel) for transitive headers and libraries. Opt into [Linux build profiles](rules/linux/profiles.md) for compiler version checks, debug information, sanitizers and LTO.
+`bazel build //:app` uses the consumer's configured compiler. `cxx_mode` accepts `cc_binary`, `cc_library` or `cc_test` and `standard = 20` or `26`. The supported `rules_cc` compiler IDs are `gcc`, `clang` and `msvc-cl`. GCC and Clang get `-std=c++20` or `-std=c++26`. MSVC gets `/std:c++20` or **`/std:c++latest`**, not a guarantee of C++26 conformance. The macro disables the default MSVC C++17 flag for that target and enables `/permissive-`, `/Zc:__cplusplus` and `/Zc:preprocessor`. Pass other rule attributes normally, without adding another standard flag.
+
+For installed Linux libraries, see the [SDK example](test/linux/BUILD.bazel). Opt into [Linux build profiles](rules/linux/profiles.md) for compiler version checks, debug information, sanitizers and LTO.
 
 ## Public API
 
 Use these entry points from `@aobus_toolchain`. Labels starting with `//` below are relative to that repository. For optional list and dictionary arguments to these macros, `None` is equivalent to omitting the argument.
 
-- **Linux C++:** load `CXX26` from `//rules/linux:cxx.bzl`. Load `linux_profile` and `profiled` from `//rules/linux:profiles.bzl`. In `MODULE.bazel`, declare `linux_sdk` with `use_repo_rule("@aobus_toolchain//rules/linux:sdk.bzl", "linux_sdk")`. Each package in the [SDK manifest](rules/linux/README.md) provides a public `@<sdk>//:<package>` target.
+- **Native C++:** load `cxx_mode` from `//rules/cxx:defs.bzl`. It selects by compiler, not host OS. It does not register a toolchain or change dependency flags.
+- **Linux C++:** `CXX26` from `//rules/linux:cxx.bzl` remains a list for `cxxopts = CXX26`. Load `linux_profile` and `profiled` from `//rules/linux:profiles.bzl`. In `MODULE.bazel`, declare `linux_sdk` with `use_repo_rule("@aobus_toolchain//rules/linux:sdk.bzl", "linux_sdk")`. Each package in the [SDK manifest](rules/linux/README.md) provides a public `@<sdk>//:<package>` target.
 - **LLVM and analysis:** load [`clang_tidy_plugin`](rules/llvm/README.md) from `//rules/llvm:defs.bzl` and [`compile_commands`, `clang_tidy` and `clang_tidy_test`](rules/analysis/README.md) from `//rules/analysis:defs.bzl`. For projects that also build with GCC, [keep the Clang test out of recursive builds](rules/analysis/README.md#run-as-a-test).
 - **Source tools:** load `format` and `clang_format` from `//rules/format:defs.bzl` and `lint` from `//rules/lint:defs.bzl`. The [format](rules/format/README.md) and [lint](rules/lint/README.md) guides describe the generated check labels. Override executables with `tools`, not by naming the module's host repositories.
 - **Tests and coverage:** load `python_process_test` from `//rules/testing:defs.bzl`. Use the target `@aobus_toolchain//rules/testing:lcov_merger` for [coverage](rules/testing/README.md#c-coverage).

@@ -29,6 +29,13 @@ fixture_bazel query \
 grep -Fx '@aobus_toolchain//rules/llvm:defs.bzl' targets.log
 bzl build --repo_env="CLANG_INCLUDE_DIR=$work/missing" --cxxopt=-DEXPECT_ASSERTIONS //...
 ./bazel-bin/app
+bzl test -c opt --experimental_sibling_repository_layout --enable_runfiles=no \
+  --strategy=TestRunner=local --cxxopt=-DEXPECT_MANIFEST \
+  --repo_env="CC=$(command -v gcc)" --repo_env="CLANG_INCLUDE_DIR=$work/missing" \
+  --test_output=errors //:app //:native
+expect_failure 'cxx_mode requires compiler ID gcc, clang or msvc-cl' bzl build --nobuild \
+  --repo_env=BAZEL_COMPILER=unknown //:app
+printf 'Passed: native language modes, manifest runfiles and unsupported compiler rejection.\n'
 reject_plugin 'Missing clang-tidy headers' --repo_env="CLANG_INCLUDE_DIR=$work/missing"
 
 mkdir -p "$work/wrong/clang/Basic" "$work/wrong/clang-tidy"
@@ -85,3 +92,6 @@ require_error 'compiles.bzl is not visible for loading'
 require_error 'coverage.bzl is not visible for loading'
 require_error 'sdk.bzl is not visible for loading'
 printf 'Passed: internal Starlark loads rejected.\n'
+
+printf '\ncxx_mode(cc_binary, name = "unsupported", standard = 99)\n' >>BUILD.bazel
+expect_failure 'Expected C++ standard 20 or 26' bzl query //:unsupported

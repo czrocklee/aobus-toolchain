@@ -31,6 +31,7 @@
       ../MODULE.bazel
       (ruleFiles ../rules/analysis)
       ../rules/analysis/strict.yaml
+      (ruleFiles ../rules/cxx)
       (ruleFiles ../rules/format)
       ../rules/format/.clang-format
       ../rules/format/prettier.json

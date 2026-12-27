@@ -150,11 +150,13 @@ _ = not repo_name() and [
         ],
         headers = {
             "//rules/llvm:windows_abi.h": "rules/llvm/ClangTidyMain.cpp",
-            "//test/analysis:core.h": "test/analysis/core.cpp",
             "//test/analysis:input.h": "test/analysis/core.cpp",
             "//test/analysis:unused.h": "test/analysis/core.cpp",
-            "//test/suite:value.h": "test/suite/value.cpp",
         },
+        sibling_headers = [
+            "//test/analysis:core.h",
+            "//test/suite:value.h",
+        ],
         tags = ["manual"],
         targets = [
             ":host_main",
@@ -162,7 +164,7 @@ _ = not repo_name() and [
             "//test/analysis:app",
             "//test/analysis:default_stdlib",
             "//test/consumer:app",
-            "//test/consumer:libProbe.so",
+            "//test/consumer:Probe",
             "//test/consumer:migration",
             "//test/consumer:native",
             "//test/linux:app",

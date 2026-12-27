@@ -200,9 +200,8 @@ def exercise(work, tidy, flags):
         version = subprocess.check_output(
             ["llvm-config", "--version"], text=True
         ).strip()
-        plugin = "libProbe.dylib" if MACOS else "libProbe.so"
-        bazel("build", "//:" + plugin)
-        library = root / "bazel-bin" / plugin
+        bazel("build", "//:Probe")
+        library = root / "bazel-bin" / ("libProbe.dylib" if MACOS else "libProbe.so")
         if MACOS:
             assert version == "23.1.7", version
             arch = subprocess.check_output(

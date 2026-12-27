@@ -39,6 +39,17 @@ def replay_tidy(root, database, source):
 
 
 def check_stdlibs(root, bazel):
+    (root / "search.py").write_text("""\
+import subprocess
+import sys
+host, plugin, *paths = sys.argv[1:]
+assert plugin == "-"
+subprocess.run([host, "--version"], check=True)
+split = paths.index("--")
+assert paths[split + 1:] == ["-isystem" + p for p in paths[:split]]
+libs = [p for p in paths[:split] if "/include/c++/" in p]
+assert libs and all(not p.endswith("/v1") for p in libs), libs
+""")
     # Use the unwrapped driver so rules_cc probes both real standard libraries.
     compiler = os.environ["DUAL_STDLIB_CLANG"]
     flags = f"--repo_env=BAZEL_CXXOPTS={os.environ['DUAL_STDLIB_CXXOPTS']}"
@@ -63,6 +74,7 @@ def check_stdlibs(root, bazel):
         libcxx = "-DEXPECT_LIBCXX" in args
         assert paths and all(p.endswith("/v1") == libcxx for p in paths), args
     replay_tidy(root, text, "stdlib.cpp")
+    bazel("test", flags, "--test_env=PATH", "//:search_paths", cc=compiler)
     print("Passed: Clang standard library selection and database replay.", flush=True)
 
     # The pinned Nix wrapper still supplies libstdc++ with this driver flag.
@@ -70,6 +82,55 @@ def check_stdlibs(root, bazel):
     bazel("build", flag, "//:core", "//:builtin")
     replay_tidy(root, bazel("run", flag, "//:commands"), "core.cpp")
     print("Passed: Nix wrapper standard library fallback.", flush=True)
+
+
+def check_fixture(root, bazel):
+    source = root / "probe input.cpp"
+    source.write_text("#include <vector>\nint probeInput();\n")
+    (root / "fixture.py").write_text("""\
+import subprocess
+import sys
+host, plugin, source, *flags = sys.argv[1:]
+output = subprocess.check_output([
+    host, "--load=" + plugin, "--config={}", "--checks=-*,consumer-probe",
+    source, "--", "-std=c++20", *flags,
+], text=True)
+assert "consumer probe matched" in output, "missing probe diagnostic"
+""")
+    fixture = ("test", "--test_env=PATH", "//:fixture")
+    bazel(*fixture)
+    bazel(*fixture, "--features=asan", "--nocache_test_results")
+    replace(source, "probeInput", "other")
+    bazel(*fixture, error="FAIL: //:fixture")
+    log = (root / "bazel-testlogs/fixture/test.log").read_text()
+    assert "missing probe diagnostic" in log, log
+    bazel("test", "//:fixture", cc="gcc", error="Select a Clang toolchain")
+    print("Passed: fixture driver, ASan isolation, input change and GCC rejection.")
+
+
+def check_siblings(root, bazel):
+    # The two owners have different language modes and target-local definitions.
+    (root / "app.hpp").write_text(
+        "static_assert(__cplusplus == 202002L);\nint *app = 0;\n"
+    )
+    (root / "core.hpp").write_text(
+        "static_assert(__cplusplus > 202302L && LOCAL_VALUE == 7);\nint *core = 0;\n"
+    )
+    bazel("test", "--test_env=PATH", "//:paired")
+    for name in ("app.hpp", "core.hpp"):
+        report = root / f"bazel-bin/paired/headers/{name}.log"
+        assert f"{name}:2:" in report.read_text(), report
+    bazel(
+        "build",
+        "--nobuild",
+        "//:ambiguous_sibling",
+        error="same-stem compile for core.h",
+    )
+    bazel("build", "--nobuild", "//:duplicate_header", error="Repeated header: core.h")
+    # app.cpp must not supply a compile command outside its own directory.
+    (root / "test/app.hpp").touch()
+    bazel("build", "--nobuild", "//:paired", error="same-stem compile for test/app.hpp")
+    print("Passed: paired header groups, per-owner flags and missing/ambiguous owners.")
 
 
 def check_included_headers(root, bazel):
@@ -347,6 +408,7 @@ def exercise(work):
     )
 
     check_stdlibs(root, bazel)
+    check_siblings(root, bazel)
     names = [
         "core.cpp",
         "-nostdlibinc",
@@ -561,6 +623,7 @@ def exercise(work):
     )
     build("cold application", 7, ["app", "core"])
     build("warm", 7)
+    check_fixture(root, bazel)
     check_profiles(root, bazel, log)
     if "ALT_LLVM_CONFIG" in os.environ:
         llvm_config = os.environ["ALT_LLVM_CONFIG"]

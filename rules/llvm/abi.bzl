@@ -15,7 +15,7 @@ def _llvm_abi_impl(ctx):
         substitutions = {
             "AOBUS_LLVM_SDK_RTTI": _setting(flags, "-frtti", "-fno-rtti"),
             "AOBUS_LLVM_SDK_EH": _setting(flags, "-fexceptions", "-fno-exceptions"),
-            "AOBUS_LLVM_SDK_LIBCXX": "1" if libcxx else "0",
+            "AOBUS_LLVM_LIBCXX_DIRECTIVE": "define" if libcxx else "undef",
             "AOBUS_LLVM_SDK_CXX11_ABI": "0" if libcxx else _setting(flags, "-D_GLIBCXX_USE_CXX11_ABI=1", "-D_GLIBCXX_USE_CXX11_ABI=0"),
         },
     )

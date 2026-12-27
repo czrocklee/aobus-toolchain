@@ -2,22 +2,7 @@
 
 load("//rules/private:source_tools.bzl", "single_file")
 load(":compiles.bzl", "compile_targets", "compile_units")
-
-def _stdlib_includes(includes, stdlib, nix):
-    # rules_cc probes the configured compiler first, then also probes libc++.
-    libraries = {}
-    for path in includes:
-        if "/include/c++/" not in path:
-            continue
-        family = "libc++" if path.endswith("/c++/v1") else "libstdc++"
-        libraries.setdefault(family, []).append(path)
-        if stdlib == "platform":
-            stdlib = family
-
-    # The pinned Nix wrapper injects libstdc++ even with -stdlib=libc++.
-    if nix and stdlib == "libc++" and "libc++" not in libraries:
-        stdlib = "libstdc++"
-    return libraries.get(stdlib, [])
+load(":includes.bzl", "stdlib_includes")
 
 def _clang_args(unit, *, tidy):
     if unit.compiler != "clang":
@@ -46,7 +31,7 @@ def _clang_args(unit, *, tidy):
         # Nix's wrapper passes both libraries as explicit paths even with -nostdlibinc.
         nix_libc = [p for p in unit.includes if "-glibc-" in p and p.endswith("/include")]
         if "-nostdinc++" not in excluded and (nix_libc or "-nostdlibinc" not in excluded):
-            for path in _stdlib_includes(unit.includes, stdlib, nix = bool(nix_libc)):
+            for path in stdlib_includes(unit.includes, stdlib, nix = bool(nix_libc)):
                 args.extend(["-isystem", path])
         for path in nix_libc:
             args.extend(["-idirafter", path])
@@ -321,6 +306,43 @@ def _header_input(unit, header, generated):
         return header
     fail("Expected one generated %s in the inputs of %s" % (header.short_path, unit.object.path))
 
+def _header_owners(ctx, units):
+    if not ctx.attr.headers and not ctx.attr.sibling_headers:
+        return {}
+
+    by_source = {}
+    by_stem = {}
+    for unit in units:
+        path = _project_path(unit.source)
+        if ctx.attr.headers:
+            by_source.setdefault(path, []).append(unit)
+        if ctx.attr.sibling_headers:
+            by_stem.setdefault(path.rsplit(".", 1)[0], []).append(unit)
+
+    owners = {}
+    for target, owner in ctx.attr.headers.items():
+        files = target.files.to_list()
+        matches = by_source.get(owner, [])
+        if len(files) != 1 or files[0].owner.repo_name or len(matches) != 1:
+            fail("Expected one local header and one compile for %s: %s" % (target.label, owner))
+        if files[0] in owners:
+            fail("Repeated header: " + files[0].short_path)
+        owners[files[0]] = matches[0]
+    for target in ctx.attr.sibling_headers:
+        files = target.files.to_list()
+        if not files:
+            fail("No sibling headers in %s" % target.label)
+        for header in files:
+            if header.owner.repo_name or header.is_directory or not header.extension:
+                fail("Expected a local header file: " + header.short_path)
+            if header in owners:
+                fail("Repeated header: " + header.short_path)
+            matches = by_stem.get(_project_path(header).rsplit(".", 1)[0], [])
+            if len(matches) != 1 or header == matches[0].source:
+                fail("Expected one same-stem compile for %s, found %s" % (header.short_path, [u.object.path for u in matches]))
+            owners[header] = matches[0]
+    return owners
+
 def _tidy_reports(ctx):
     if ctx.file.config and ctx.attr.profile:
         fail("Choose either a built-in profile or a custom config")
@@ -328,20 +350,9 @@ def _tidy_reports(ctx):
     commands = {}
     policies = {}
     reports = [_report(ctx, unit, unit.source, commands, policies) for unit in units]
-    if not ctx.attr.headers:
-        return reports
-
-    by_source = {}
-    for unit in units:
-        by_source.setdefault(_project_path(unit.source), []).append(unit)
     generated = {}
-    for header, owner in ctx.attr.headers.items():
-        files = header.files.to_list()
-        matches = by_source.get(owner, [])
-        if len(files) != 1 or files[0].owner.repo_name or len(matches) != 1:
-            fail("Expected one local header and one compile for %s: %s" % (header.label, owner))
-        unit = matches[0]
-        main = _header_input(unit, files[0], generated)
+    for header, unit in _header_owners(ctx, units).items():
+        main = _header_input(unit, header, generated)
         reports.append(_report(ctx, unit, main, commands, policies))
     return reports
 
@@ -381,6 +392,7 @@ _TIDY_ATTRS = {
     "host": attr.label(mandatory = True, cfg = "exec", allow_files = True),
     "plugin": attr.label(cfg = "exec", allow_single_file = True),
     "profile": attr.string(values = ["auto", "strict", "relaxed"]),
+    "sibling_headers": attr.label_list(allow_files = True),
     "targets": compile_targets(),
     "_strict": attr.label(default = "//rules/analysis:strict.yaml", allow_single_file = True),
 }
@@ -414,7 +426,7 @@ def clang_tidy(name, targets, config = None, **kwargs):
         name: Report target name.
         targets: Root C++ targets to analyze.
         config: Optional configuration file instead of the built-in Aobus policies.
-        **kwargs: Optional profile (auto, strict, relaxed), extra_checks, plugin, host, headers or common rule attributes.
+        **kwargs: Optional profile (auto, strict, relaxed), extra_checks, plugin, host, headers, sibling_headers or common rule attributes.
     """
     _clang_tidy(
         name = name,

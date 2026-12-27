@@ -10,7 +10,7 @@ archive=$stage/rules.tar
 : >"$stage/BUILD.bazel"
 metadata=(--file="$archive" --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner)
 tar "${metadata[@]}" --mode=0644 --create MODULE.bazel -C "$stage" BUILD.bazel -C "$PWD" LICENSE \
-  rules/analysis/{BUILD.bazel,compiles.bzl,database.py.in,defs.bzl,strict.yaml} \
+  rules/analysis/{BUILD.bazel,compiles.bzl,database.py.in,defs.bzl,fixtures.bzl,includes.bzl,strict.yaml} \
   rules/cxx/{BUILD.bazel,defs.bzl} \
   rules/format/{BUILD.bazel,.clang-format,defs.bzl,format.py.in,prettier.json,ruff.toml,tools.bzl} \
   rules/lint/{BUILD.bazel,defs.bzl,lint.py.in} \

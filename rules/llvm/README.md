@@ -27,8 +27,8 @@ llvm_sdk(name = "local_llvm_sdk", dev_dependency = True)
 
 Use Clang and an LLVM 23 release SDK. Put `llvm-config` and `clang-tidy` from the same installation on `PATH`. For separate Clang headers, set `CLANG_INCLUDE_DIR` to the absolute include root containing `clang/`, `clang-c/` and `clang-tidy/`. This changes only header lookup, not the macOS library directory.
 
-- **Linux x86-64:** use libstdc++ and a `.so` target.
-- **macOS Intel or ARM64:** use libc++ ABI v1 and a `.dylib` target. The host must export the clang-tidy registry. The rule links `libclang-cpp.dylib` and `libLLVM.dylib` from `llvm-config --libdir` and resolves clang-tidy symbols at load time. Do not link static clang-tidy archives: a second registry can accept registrations that the host never sees.
+- **Linux x86-64:** use libstdc++.
+- **macOS Intel or ARM64:** use libc++ ABI v1. The host must export the clang-tidy registry. The rule links `libclang-cpp.dylib` and `libLLVM.dylib` from `llvm-config --libdir` and resolves clang-tidy symbols at load time. Do not link static clang-tidy archives: a second registry can accept registrations that the host never sees.
 
 If only the project's own development targets use these rules, set `dev_dependency = True` on `bazel_dep(name = "aobus_toolchain", ...)`. Downstream roots ignore development dependencies. Keep public source exports in a package that does not load them. A downstream query of the entire project, including its development packages, may still fail when those dependencies are absent.
 
@@ -38,22 +38,24 @@ In `dev/BUILD.bazel`, declare the plugin without a second copy of LLVM or Clang:
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
 
 clang_tidy_plugin(
-    name = "libChecks.so",
+    name = "Checks",
     srcs = ["//:module", "//:sources"],
     deps = ["//:headers"],
 )
 ```
 
+Use `//dev:Checks` on both platforms. The C++ toolchain names the output `libChecks.so` on Linux and `libChecks.dylib` on macOS. To specify a filename instead, include the extension in `name`.
+
 On Linux, build the plugin and look for the expected name in the registry, not just a successful exit:
 
 ```sh
 bazel build --repo_env=CC="$(command -v clang)" --repo_env=PATH \
-  --repo_env=CLANG_INCLUDE_DIR --action_env=PATH //dev:libChecks.so
+  --repo_env=CLANG_INCLUDE_DIR --action_env=PATH //dev:Checks
 clang-tidy --load="$PWD/bazel-bin/dev/libChecks.so" --config='{}' \
   --checks='*' --list-checks
 ```
 
-On macOS, name the target `libChecks.dylib`. The default Apple toolchain can ignore `CC`. To match the [native consumer](../../test/native.py), set `LLVM_ROOT` to the [pinned SDK](../../README.md#native-consumer-checks) directory containing `bin/` and `include/`, then use `rules_cc` discovery with Xcode's sysroot and linker:
+On macOS, the default Apple toolchain can ignore `CC`. To match the [native consumer](../../test/native.py), set `LLVM_ROOT` to the [pinned SDK](../../README.md#native-consumer-checks) directory containing `bin/` and `include/`, then use `rules_cc` discovery with Xcode's sysroot and linker:
 
 ```sh
 export PATH="$LLVM_ROOT/bin:$PATH" CLANG_INCLUDE_DIR="$LLVM_ROOT/include"
@@ -64,7 +66,7 @@ bazel build --repo_env=BAZEL_NO_APPLE_CPP_TOOLCHAIN=1 \
   --repo_env=SDKROOT --action_env=SDKROOT \
   --repo_env="BAZEL_CXXOPTS=--no-default-config:-stdlib=libc++:-isysroot:$SDKROOT:-idirafter:$SDKROOT" \
   --repo_env="BAZEL_LINKOPTS=--no-default-config:-isysroot:$SDKROOT:--ld-path=$(xcrun --find ld)" \
-  --macos_minimum_os=15.0 --host_macos_minimum_os=15.0 //dev:libChecks.dylib
+  --macos_minimum_os=15.0 --host_macos_minimum_os=15.0 //dev:Checks
 clang-tidy --load="$PWD/bazel-bin/dev/libChecks.dylib" --config='{}' \
   --checks='*' --list-checks
 ```

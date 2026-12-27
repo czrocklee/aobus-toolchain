@@ -63,21 +63,18 @@ cxx_mode(
 # Recursive queries also follow manual targets into the host LLVM SDK.
 _ = not repo_name() and [
     clang_tidy_plugin(
-        name = "libProbe.so",
+        name = "Probe",
         srcs = ["Probe.cpp"],
         visibility = ["//:__pkg__"],
         deps = None,
     ),
     compile_commands(
         name = "plugin_commands",
-        targets = [":libProbe.so"],
+        clang_tools = True,
+        targets = [":Probe"],
     ),
 ] + ([] if package_name() else [
-    # Only the isolated consumer requests the other platforms' checkers.
-    clang_tidy_plugin(
-        name = "libProbe.dylib",
-        srcs = ["Probe.cpp"],
-    ),
+    # Only the isolated consumer declares the Windows SDK.
     clang_tidy_host(
         name = "probe_tidy",
         srcs = ["Probe.cpp"],

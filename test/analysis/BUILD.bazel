@@ -1,4 +1,5 @@
 load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy", "clang_tidy_test", "compile_commands")
+load("@aobus_toolchain//rules/analysis:fixtures.bzl", "clang_tidy_driver_test")
 load("@aobus_toolchain//rules/lint:defs.bzl", "lint")
 load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
@@ -169,6 +170,28 @@ echo "int *other = $$p;" >$(@D)/second.h""",
         name = "libProbe.so",
         srcs = ["Probe.cpp"],
     ),
+    clang_tidy_driver_test(
+        name = "search_paths",
+        size = "small",
+        args = [
+            "$(CLANG_TIDY_INCLUDES)",
+            "--",
+            "$(CLANG_TIDY_SYSTEM_FLAGS)",
+        ],
+        host = ":wrapped_tidy",
+        script = "search.py",
+    ),
+    clang_tidy_driver_test(
+        name = "fixture",
+        size = "small",
+        args = [
+            "$(rootpath probe input.cpp)",
+            "$(CLANG_TIDY_SYSTEM_FLAGS)",
+        ],
+        data = ["probe input.cpp"],
+        plugin = ":libProbe.so",
+        script = "fixture.py",
+    ),
     cc_library(
         name = "libcxx",
         srcs = ["stdlib.cpp"],
@@ -210,6 +233,37 @@ echo "int *other = $$p;" >$(@D)/second.h""",
         config = "builtin.yaml",
         headers = {"unused.h": "core.cpp"},
         host = ":wrapped_tidy",
+        targets = [
+            ":core",
+            ":optimized_core",
+        ],
+    ),
+    filegroup(
+        name = "paired_headers",
+        srcs = glob(
+            [
+                "*.hpp",
+                "test/*.hpp",
+            ],
+            allow_empty = True,
+        ),
+    ),
+    clang_tidy_test(
+        name = "paired",
+        size = "small",
+        config = "builtin.yaml",
+        sibling_headers = [":paired_headers"],
+        targets = [":app"],
+    ),
+    clang_tidy(
+        name = "duplicate_header",
+        headers = {"core.h": "core.cpp"},
+        sibling_headers = ["core.h"],
+        targets = [":core"],
+    ),
+    clang_tidy(
+        name = "ambiguous_sibling",
+        sibling_headers = ["core.h"],
         targets = [
             ":core",
             ":optimized_core",

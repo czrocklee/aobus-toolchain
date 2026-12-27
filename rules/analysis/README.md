@@ -46,7 +46,7 @@ Omit `config` to use the Aobus profiles for clang-tidy 23. Both treat warnings a
 
 Both profiles check included project headers, including generated headers. They suppress lint diagnostics from external Bazel repositories, even when a local `cc_library` forwards those headers with `include_prefix`. Compiler errors still fail the build.
 
-- Clang treats headers found through `-isystem` as system headers, even in your project. Use `headers` to check those files separately.
+- Clang treats headers found through `-isystem` as system headers, even in your project. You can [check those headers independently](#check-headers-independently).
 - When project and external headers share an include tree, the profiles filter diagnostics without rewriting paths. Clang resolves `#include` and `__has_include` as usual, and `__FILE__` retains the virtual include prefix.
 
 ```starlark
@@ -85,7 +85,14 @@ lint build && lint cquery --output=files
 
 Bazel verifies each configuration used by the target once with the selected host and plugin before running one analysis per selected compile. Each action writes a diagnostic log, which can be empty. A nonzero exit prints the diagnostics and fails the build. The rule does not build the application. It declares the host, plugin, configuration, compiler inputs and full declared header closure, including private dependencies. An unread header can invalidate a report without invalidating the object. Use immutable compiler and system SDK installations; the rule does not package system libraries for remote execution.
 
-For an independent header check, add `headers = {"api.h": "src/api.cpp"}`. The key is a label for a single local header; the value is its owner's workspace-relative source path. The owner must match exactly one selected compile. The header runs as `c++-header` with that compile's flags and inputs. If a transition changes the owner's configuration, declare generated headers in the owner's inputs so the rule can select the matching output. Choose a configuration without precompiled headers or forced declarations that would mask missing includes.
+### Check headers independently
+
+`clang_tidy` and `clang_tidy_test` can analyze a local header as the main file with `-x c++-header`. Choose one mapping per header:
+
+- `sibling_headers = ["//src:lint_headers"]` accepts files or nonempty filegroups. Each header needs an extension and a source with the same directory and stem, such as `src/parser.h` and `src/parser.cc`.
+- `headers = {"api.h": "src/api.cpp"}` maps a single header label to its owner's workspace-relative source path. Use this for exceptions such as a separate public include tree.
+
+Each header must match exactly one selected compile. Narrow `targets` if, for example, two configurations compile the same source. If a transition changes the owner's configuration, declare generated headers in the owner's inputs so the rule can select the matching output. Choose a configuration without precompiled headers or forced declarations that would mask missing includes.
 
 ## Run as a test
 
@@ -113,3 +120,29 @@ bazel test --repo_env=CC="$(command -v clang)" --repo_env=PATH \
 If you set `shard_count`, the launcher distributes reports across the shards. Each report appears in one shard's `test.log`. Sharding does not split or repeat the native analysis actions.
 
 The [consumer test](../../test/analysis.py) replays both compiler databases, checks a real plugin diagnostic in a [combined lint suite](../lint/README.md#combine-with-c-checks) and compares executed compiles and reports across source, header, SDK, profile, plugin and configuration changes.
+
+## Test checks on standalone inputs
+
+`clang_tidy_driver_test` runs your [Python script](../testing/README.md#python-process-tests) with a host, optional plugin and Clang system include paths. It needs no application target. Your script chooses the checks, language mode and expected diagnostics.
+
+```starlark
+load("@aobus_toolchain//rules/analysis:fixtures.bzl", "clang_tidy_driver_test")
+
+clang_tidy_driver_test(
+    name = "probe",
+    script = "verify.py",
+    plugin = ":Checks",
+    args = ["$(rootpath probe.cpp)", "$(CLANG_TIDY_SYSTEM_FLAGS)"],
+    data = ["probe.cpp"],
+    tags = ["manual"],
+)
+```
+
+In `verify.py`, unpack `host, plugin, source, *flags = sys.argv[1:]`. Pass `"--load=" + plugin` to `host` unless `plugin` is `-` (no plugin). Put `*flags` after `--`, as in the [driver test](../../test/analysis.py). On Linux, run:
+
+```sh
+bazel test --repo_env=CC="$(command -v clang)" --repo_env=PATH \
+  --repo_env=CLANG_INCLUDE_DIR --action_env=PATH --test_env=PATH //dev:probe
+```
+
+The default `host` comes from your [LLVM SDK](../llvm/README.md#linux-and-macos-plugins). Bazel builds the host and plugin in the execution configuration so application sanitizer and ABI flags do not affect them. Declare all other runtime inputs in `data`. Use `$(CLANG_TIDY_INCLUDES)` for the same directories without `-isystem`.

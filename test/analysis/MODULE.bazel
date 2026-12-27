@@ -3,6 +3,13 @@ module(name = "analysis_consumer")
 bazel_dep(name = "rules_cc", version = "0.2.27")
 bazel_dep(name = "aobus_toolchain")
 
+llvm_sdk = use_repo_rule("@aobus_toolchain//rules/llvm:repositories.bzl", "llvm_sdk")
+
+llvm_sdk(
+    name = "local_llvm_sdk",
+    dev_dependency = True,
+)
+
 linux_sdk = use_repo_rule("@aobus_toolchain//rules/linux:sdk.bzl", "linux_sdk")
 
 linux_sdk(

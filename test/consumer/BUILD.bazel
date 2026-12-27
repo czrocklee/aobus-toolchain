@@ -1,6 +1,6 @@
 load("@aobus_toolchain//rules/analysis:defs.bzl", "compile_commands")
 load("@aobus_toolchain//rules/cxx:defs.bzl", "cxx_mode")
-load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
+load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_host", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -63,4 +63,14 @@ _ = not repo_name() and [
         name = "plugin_commands",
         targets = [":libProbe.so"],
     ),
-]
+] + ([] if package_name() else [
+    # Only the isolated consumer requests the other platforms' checkers.
+    clang_tidy_plugin(
+        name = "libProbe.dylib",
+        srcs = ["Probe.cpp"],
+    ),
+    clang_tidy_host(
+        name = "probe_tidy",
+        srcs = ["Probe.cpp"],
+    ),
+])

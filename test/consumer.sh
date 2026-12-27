@@ -20,6 +20,18 @@ reject_plugin() {
   expect_failure "$1" bzl build "${@:2}" //:libProbe.so
 }
 
+fixture_bazel fetch --configure --repo_env=CLANG_INCLUDE_DIR --repo_env=PATH \
+  --repo_env="WINDOWS_LLVM_SDK=$work/missing"
+# Ignoring dev dependencies also drops the fixture's archive override.
+plain=(--ignore_dev_dependency --override_module="aobus_toolchain=$checkout")
+fixture_bazel fetch --configure "${plain[@]}" \
+  --repo_env="CLANG_INCLUDE_DIR=$work/missing" --repo_env="WINDOWS_LLVM_SDK=$work/missing"
+expect_failure "No repository visible as '@local_llvm_sdk'" fixture_bazel build --nobuild "${plain[@]}" //:libProbe.so
+expect_failure "No repository visible as '@windows_llvm_sdk'" fixture_bazel build --nobuild "${plain[@]}" //:probe_tidy
+# Configure fetch resolves extra extensions. Test normal builds against the checked-in lockfile.
+cp "$checkout/MODULE.bazel.lock" MODULE.bazel.lock
+printf 'Passed: configure fetch without LLVM and with both checker SDKs enabled.\n'
+
 # Unlike the archive, a local override contains the development BUILD files.
 fixture_bazel query --lockfile_mode=error --repo_env="CLANG_INCLUDE_DIR=$work/missing" \
   --override_module="aobus_toolchain=$checkout" 'deps(@aobus_toolchain//...)' >targets.log
@@ -36,6 +48,7 @@ bzl test -c opt --experimental_sibling_repository_layout --enable_runfiles=no \
 expect_failure 'cxx_mode requires compiler ID gcc, clang or msvc-cl' bzl build --nobuild \
   --repo_env=BAZEL_COMPILER=unknown //:app
 printf 'Passed: native language modes, manifest runfiles and unsupported compiler rejection.\n'
+expect_failure 'clang_tidy_host requires Windows x64 and MSVC' bzl build --nobuild //:probe_tidy
 reject_plugin 'Missing clang-tidy headers' --repo_env="CLANG_INCLUDE_DIR=$work/missing"
 
 mkdir -p "$work/wrong/clang/Basic" "$work/wrong/clang-tidy"
@@ -80,17 +93,38 @@ clang-tidy --load="$PWD/bazel-bin/libProbe.so" --config='{}' --checks='-*,consum
   --use-color=false app.cpp -- -std=c++20 2>&1 | python3 -I "$checks/check_probe.py" "$version"
 printf 'Passed: archive consumer, SDK-free application, SDK and ABI rejection, plugin commands, plugin diagnostic.\n'
 
+# A published checker owns its SDK but need not import rules_cc directly.
+mkdir "$work/checker"
+cp Probe.cpp "$work/checker/"
+cat >"$work/checker/MODULE.bazel" <<'EOF'
+module(name = "checker")
+bazel_dep(name = "aobus_toolchain")
+llvm_sdk = use_repo_rule("@aobus_toolchain//rules/llvm:repositories.bzl", "llvm_sdk")
+llvm_sdk(name = "local_llvm_sdk")
+EOF
+cat >"$work/checker/BUILD.bazel" <<'EOF'
+load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
+clang_tidy_plugin(name = "libProbe.so", srcs = ["Probe.cpp"], visibility = ["//visibility:public"])
+EOF
+cat >>MODULE.bazel <<'EOF'
+bazel_dep(name = "checker")
+local_path_override(module_name = "checker", path = "../checker")
+EOF
+bzl build --nobuild @checker//:libProbe.so
+
 mkdir internal
 cat >internal/BUILD.bazel <<'EOF'
 load("@aobus_toolchain//rules/private:source_tools.bzl", "single_file")
 load("@aobus_toolchain//rules/analysis:compiles.bzl", "compile_targets")
 load("@aobus_toolchain//rules/testing:coverage.bzl", "lcov_merger")
 load("@aobus_toolchain//rules/llvm:sdk.bzl", "llvm_sdk")
+load("@aobus_toolchain//rules/llvm:windows.bzl", "windows_llvm_sdk")
 EOF
 expect_failure 'source_tools.bzl is not visible for loading' bzl query --check_bzl_visibility //internal:all
 require_error 'compiles.bzl is not visible for loading'
 require_error 'coverage.bzl is not visible for loading'
 require_error 'sdk.bzl is not visible for loading'
+require_error 'windows.bzl is not visible for loading'
 printf 'Passed: internal Starlark loads rejected.\n'
 
 printf '\ncxx_mode(cc_binary, name = "unsupported", standard = 99)\n' >>BUILD.bazel

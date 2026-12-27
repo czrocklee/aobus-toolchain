@@ -1,4 +1,4 @@
-"""Check the plugin's header versions and the host that loaded it."""
+"""Match one probe diagnostic against the expected SDK and host versions."""
 
 import sys
 

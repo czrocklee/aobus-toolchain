@@ -12,9 +12,12 @@ http_archive(
     urls = ["https://mirror.bazel.build/bazel_coverage_output_generator/releases/coverage_output_generator-v2.9.zip"],
 )
 
-llvm_sdk = use_repo_rule("//rules/llvm:sdk.bzl", "llvm_sdk")
+llvm_sdk = use_repo_rule("//rules/llvm:repositories.bzl", "llvm_sdk")
 
-llvm_sdk(name = "local_llvm_sdk")
+llvm_sdk(
+    name = "local_llvm_sdk",
+    dev_dependency = True,
+)
 
 linux_sdk = use_repo_rule("//rules/linux:sdk.bzl", "linux_sdk")
 

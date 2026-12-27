@@ -1,4 +1,9 @@
-exports_files(["defs.bzl"])
+exports_files([
+    "ClangTidyMain.cpp",
+    "defs.bzl",
+    "repositories.bzl",
+    "windows_abi.h",
+])
 
 exports_files(
     ["abi.h.in"],
@@ -7,11 +12,15 @@ exports_files(
 
 CHECKOUT_FILES = [
     "BUILD.bazel",
+    "ClangTidyMain.cpp",
     "README.md",
     "abi.bzl",
     "abi.h.in",
     "defs.bzl",
+    "repositories.bzl",
     "sdk.bzl",
+    "windows.bzl",
+    "windows_abi.h",
 ]
 
 filegroup(

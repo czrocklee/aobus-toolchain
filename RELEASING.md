@@ -48,6 +48,7 @@ To move from `aobus_rules` to [the root module](README.md#try-the-rules), change
 
 When moving from an older commit, also check the following:
 
+- If you build `clang_tidy_plugin` or use the default `clang_tidy` or `clang_tidy_test` host, [declare `local_llvm_sdk`](rules/llvm/README.md#linux-and-macos-plugins) in the module containing those targets. Earlier versions supplied that repository implicitly. Remove the declaration when rolling back to a pin without `repositories.bzl`.
 - For Nix formatting, replace `"nixfmt"` with `"alejandra"` in `formatters` and any `tools` override. Put Alejandra on `PATH` if using host tools. Update the BUILD file together with the pin: an unknown formatter prevents the whole package from loading.
 - Review `srcs` before running the writer. [Prettier](rules/format/README.md#prettier) selects more file types, including `.clang-format`, `.clang-tidy`, `.clangd` and `.prettierrc`. Exclude symlinks from `srcs`; you can still pass a style file separately as `clang_config`.
 - Both C++ formatters default to the [Aobus style](rules/format/README.md#choose-tools-and-styles). To keep LLVM formatting, put `BasedOnStyle: LLVM` in a style file and pass its label as `clang_config` to `format` or `config` to `clang_format`.

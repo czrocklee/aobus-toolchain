@@ -1,6 +1,6 @@
 # aobus-toolchain
 
-`aobus_toolchain` is a [Bazel module](MODULE.bazel) for native C++ projects. Its [rules](rules/) let you import installed Linux packages, select C++26 per target, build clang-tidy plugins, export compile commands and run formatting, lint and coverage checks. The optional [Nix helper](nix/README.md) separates dependency downloads from sandboxed builds.
+`aobus_toolchain` is a [Bazel module](MODULE.bazel) for native C++ projects. Its [rules](rules/) let you import installed Linux packages, select C++26 per target, build custom clang-tidy checks, export compile commands and run formatting, lint and coverage checks. The optional [Nix helper](nix/README.md) separates dependency downloads from sandboxed builds.
 
 The C++ rules bundle the [Aobus formatting style](rules/format/README.md#choose-tools-and-styles) and [strict and relaxed clang-tidy profiles](rules/analysis/README.md#build-native-reports). They do not install or register a compiler, ship a clang-tidy plugin or require a product checkout. Aobus, aobus-tidy and Nest each choose their own dependencies, compiler, tests and release schedule.
 
@@ -56,7 +56,7 @@ Use these entry points from `@aobus_toolchain`. Labels starting with `//` below 
 
 - **Native C++:** load `cxx_mode` from `//rules/cxx:defs.bzl`. It selects by compiler, not host OS. It does not register a toolchain or change dependency flags.
 - **Linux C++:** `CXX26` from `//rules/linux:cxx.bzl` remains a list for `cxxopts = CXX26`. Load `linux_profile` and `profiled` from `//rules/linux:profiles.bzl`. In `MODULE.bazel`, declare `linux_sdk` with `use_repo_rule("@aobus_toolchain//rules/linux:sdk.bzl", "linux_sdk")`. Each package in the [SDK manifest](rules/linux/README.md) provides a public `@<sdk>//:<package>` target.
-- **LLVM and analysis:** load [`clang_tidy_plugin`](rules/llvm/README.md) from `//rules/llvm:defs.bzl` and [`compile_commands`, `clang_tidy` and `clang_tidy_test`](rules/analysis/README.md) from `//rules/analysis:defs.bzl`. For projects that also build with GCC, [keep the Clang test out of recursive builds](rules/analysis/README.md#run-as-a-test).
+- **LLVM and analysis:** enable the [plugin SDK](rules/llvm/README.md#linux-and-macos-plugins) or [Windows host SDK](rules/llvm/README.md#windows-x64-static-host) with `use_repo_rule` in your `MODULE.bazel`. Load `clang_tidy_plugin` or `clang_tidy_host` from `//rules/llvm:defs.bzl` and [`compile_commands`, `clang_tidy` and `clang_tidy_test`](rules/analysis/README.md) from `//rules/analysis:defs.bzl`. `compile_commands` and an explicit standalone `host` need no SDK. For projects that also build with GCC, [keep the Clang test out of recursive builds](rules/analysis/README.md#run-as-a-test).
 - **Source tools:** load `format` and `clang_format` from `//rules/format:defs.bzl` and `lint` from `//rules/lint:defs.bzl`. The [format](rules/format/README.md) and [lint](rules/lint/README.md) guides describe the generated check labels. Override executables with `tools`, not by naming the module's host repositories.
 - **Tests and coverage:** load `python_process_test` from `//rules/testing:defs.bzl`. Use the target `@aobus_toolchain//rules/testing:lcov_merger` for [coverage](rules/testing/README.md#c-coverage).
 

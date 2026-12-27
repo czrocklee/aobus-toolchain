@@ -22,6 +22,8 @@
   };
   ruleFiles = packageFiles [
     ".bzl"
+    ".cpp"
+    ".h"
     ".in"
     ".sh"
   ];

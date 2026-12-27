@@ -378,7 +378,7 @@ _TIDY_ATTRS = {
     "config": attr.label(allow_single_file = True),
     "extra_checks": attr.string_list(),
     "headers": attr.label_keyed_string_dict(allow_files = True),
-    "host": attr.label(default = "@local_llvm_sdk//:clang-tidy", cfg = "exec", allow_files = True),
+    "host": attr.label(mandatory = True, cfg = "exec", allow_files = True),
     "plugin": attr.label(cfg = "exec", allow_single_file = True),
     "profile": attr.string(values = ["auto", "strict", "relaxed"]),
     "targets": compile_targets(),
@@ -387,12 +387,25 @@ _TIDY_ATTRS = {
 
 _clang_tidy = rule(implementation = _tidy_impl, attrs = _TIDY_ATTRS)
 
-clang_tidy_test = rule(
-    implementation = _tidy_test_impl,
-    attrs = _TIDY_ATTRS,
-    test = True,
-    doc = "Build native clang-tidy reports and include their diagnostics in a Bazel test.",
-)
+_clang_tidy_test = rule(implementation = _tidy_test_impl, attrs = _TIDY_ATTRS, test = True)
+
+# Resolve the default host in the consumer's repository mapping.
+_DEFAULT_HOST = "@local_llvm_sdk//:clang-tidy"
+
+def clang_tidy_test(name, targets, **kwargs):
+    """Build native clang-tidy reports and include their diagnostics in a Bazel test.
+
+    Args:
+        name: Test target name.
+        targets: Root C++ targets to analyze.
+        **kwargs: Analysis options as for clang_tidy and common test attributes.
+    """
+    _clang_tidy_test(
+        name = name,
+        targets = targets,
+        host = kwargs.pop("host", None) or _DEFAULT_HOST,
+        **kwargs
+    )
 
 def clang_tidy(name, targets, config = None, **kwargs):
     """Declare manual clang-tidy reports without building the selected products.
@@ -407,6 +420,7 @@ def clang_tidy(name, targets, config = None, **kwargs):
         name = name,
         targets = targets,
         config = config,
+        host = kwargs.pop("host", None) or _DEFAULT_HOST,
         tags = ["manual"] + (kwargs.pop("tags", None) or []),
         **kwargs
     )

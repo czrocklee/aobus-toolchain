@@ -15,7 +15,7 @@ tar "${metadata[@]}" --mode=0644 --create MODULE.bazel -C "$stage" BUILD.bazel -
   rules/format/{BUILD.bazel,.clang-format,defs.bzl,format.py.in,prettier.json,ruff.toml,tools.bzl} \
   rules/lint/{BUILD.bazel,defs.bzl,lint.py.in} \
   rules/linux/{BUILD.bazel,cxx.bzl,imports.bzl,profiles.bzl,sdk.bzl} \
-  rules/llvm/{BUILD.bazel,abi.bzl,abi.h.in,defs.bzl,sdk.bzl} \
+  rules/llvm/{BUILD.bazel,ClangTidyMain.cpp,abi.bzl,abi.h.in,defs.bzl,repositories.bzl,sdk.bzl,windows.bzl,windows_abi.h} \
   rules/private/{BUILD.bazel,source_tools.bzl} \
   rules/testing/{BUILD.bazel,coverage.bzl,defs.bzl}
 tar "${metadata[@]}" --mode=0755 --append rules/testing/python.sh

@@ -5,7 +5,11 @@
 #include <clang/Basic/Version.h>
 #include <llvm/Config/llvm-config.h>
 
+#ifdef _MSC_VER
+static_assert(__cplusplus == _MSVC_LANG && _MSVC_LANG > 202002L);
+#else
 static_assert(__cplusplus > 202302L);
+#endif
 
 #ifndef NDEBUG
 #error "The release SDK requires NDEBUG"

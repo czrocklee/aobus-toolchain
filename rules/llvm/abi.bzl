@@ -7,6 +7,7 @@ def _setting(flags, enabled, disabled):
 
 def _llvm_abi_impl(ctx):
     flags = ctx.attr.copts
+    libcxx = "-stdlib=libc++" in flags
     guard = ctx.actions.declare_file(ctx.label.name + ".h")
     ctx.actions.expand_template(
         template = ctx.file._template,
@@ -14,7 +15,8 @@ def _llvm_abi_impl(ctx):
         substitutions = {
             "AOBUS_LLVM_SDK_RTTI": _setting(flags, "-frtti", "-fno-rtti"),
             "AOBUS_LLVM_SDK_EH": _setting(flags, "-fexceptions", "-fno-exceptions"),
-            "AOBUS_LLVM_SDK_CXX11_ABI": _setting(flags, "-D_GLIBCXX_USE_CXX11_ABI=1", "-D_GLIBCXX_USE_CXX11_ABI=0"),
+            "AOBUS_LLVM_SDK_LIBCXX": "1" if libcxx else "0",
+            "AOBUS_LLVM_SDK_CXX11_ABI": "0" if libcxx else _setting(flags, "-D_GLIBCXX_USE_CXX11_ABI=1", "-D_GLIBCXX_USE_CXX11_ABI=0"),
         },
     )
     quoted = ["'" + flag.replace("'", "'\\''") + "'" for flag in flags + ["-include", guard.path]]

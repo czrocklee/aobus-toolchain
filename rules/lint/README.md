@@ -65,7 +65,7 @@ clang_tidy_test(
     name = "lint_cpp",
     targets = [":app"],
     config = ":checks.yaml",
-    plugin = ":libChecks.so",
+    plugin = ":Checks",
 )
 
 test_suite(

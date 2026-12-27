@@ -1,4 +1,15 @@
-exports_files(["defs.bzl"])
+load(":includes.bzl", "fixture_includes")
+
+exports_files([
+    "defs.bzl",
+    "fixtures.bzl",
+])
+
+fixture_includes(
+    name = "fixture_includes",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
 
 exports_files(
     [
@@ -14,6 +25,8 @@ CHECKOUT_FILES = [
     "compiles.bzl",
     "database.py.in",
     "defs.bzl",
+    "fixtures.bzl",
+    "includes.bzl",
     "strict.yaml",
 ]
 

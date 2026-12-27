@@ -17,7 +17,7 @@ bzl() {
 }
 
 reject_plugin() {
-  expect_failure "$1" bzl build "${@:2}" //:libProbe.so
+  expect_failure "$1" bzl build "${@:2}" //:Probe
 }
 
 fixture_bazel fetch --configure --repo_env=CLANG_INCLUDE_DIR --repo_env=PATH \
@@ -26,7 +26,7 @@ fixture_bazel fetch --configure --repo_env=CLANG_INCLUDE_DIR --repo_env=PATH \
 plain=(--ignore_dev_dependency --override_module="aobus_toolchain=$checkout")
 fixture_bazel fetch --configure "${plain[@]}" \
   --repo_env="CLANG_INCLUDE_DIR=$work/missing" --repo_env="WINDOWS_LLVM_SDK=$work/missing"
-expect_failure "No repository visible as '@local_llvm_sdk'" fixture_bazel build --nobuild "${plain[@]}" //:libProbe.so
+expect_failure "No repository visible as '@local_llvm_sdk'" fixture_bazel build --nobuild "${plain[@]}" //:Probe
 expect_failure "No repository visible as '@windows_llvm_sdk'" fixture_bazel build --nobuild "${plain[@]}" //:probe_tidy
 # Configure fetch resolves extra extensions. Test normal builds against the checked-in lockfile.
 cp "$checkout/MODULE.bazel.lock" MODULE.bazel.lock
@@ -63,11 +63,15 @@ reject_plugin 'clang/Basic/Version.inc to match LLVM' \
 
 printf '#!/bin/sh\necho "Vendor LLVM version %s0"\n' "$version" >"$work/bin/clang-tidy"
 chmod 0644 "$work/bin/clang-tidy"
-bzl build --nobuild --repo_env="PATH=$work/bin:$PATH" //:libProbe.so
+bzl build --nobuild --repo_env="PATH=$work/bin:$PATH" //:Probe
 chmod 0755 "$work/bin/clang-tidy"
 reject_plugin 'Expected matching LLVM 23 tools' --nobuild --repo_env="PATH=$work/bin:$PATH"
 
-bzl run --features=no_copts_tokenization //:plugin_commands | python3 -I "$checks/check_commands.py"
+bzl run --features=no_copts_tokenization //:plugin_commands >compile_commands.json
+python3 -I "$checks/check_commands.py" <compile_commands.json
+# A consumer's header filter can expose the SDK guard forced into each compile.
+clang-tidy -p . --config='{}' --header-filter='(^|/)abi\.h$' \
+  --checks='-*,readability-avoid-unconditional-preprocessor-if' --warnings-as-errors='*' Probe.cpp
 
 rtti=-frtti
 eh=-fno-exceptions
@@ -88,7 +92,7 @@ printf '#undef _GLIBCXX_USE_CXX11_ABI\n#define _GLIBCXX_USE_CXX11_ABI %s\n' "$ab
 printf '\nclang_tidy_plugin(name = "libAbi.so", srcs = ["abi.cpp", "bits/c++config.h"])\n' >>BUILD.bazel
 expect_failure 'Plugin libstdc++ ABI does not match' bzl build --cxxopt=-I. //:libAbi.so
 
-bzl build --features=no_copts_tokenization //:libProbe.so
+bzl build --features=no_copts_tokenization //:Probe
 clang-tidy --load="$PWD/bazel-bin/libProbe.so" --config='{}' --checks='-*,consumer-probe' \
   --use-color=false app.cpp -- -std=c++20 2>&1 | python3 -I "$checks/check_probe.py" "$version"
 printf 'Passed: archive consumer, SDK-free application, SDK and ABI rejection, plugin commands, plugin diagnostic.\n'
@@ -104,24 +108,26 @@ llvm_sdk(name = "local_llvm_sdk")
 EOF
 cat >"$work/checker/BUILD.bazel" <<'EOF'
 load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
-clang_tidy_plugin(name = "libProbe.so", srcs = ["Probe.cpp"], visibility = ["//visibility:public"])
+clang_tidy_plugin(name = "Probe", srcs = ["Probe.cpp"], visibility = ["//visibility:public"])
 EOF
 cat >>MODULE.bazel <<'EOF'
 bazel_dep(name = "checker")
 local_path_override(module_name = "checker", path = "../checker")
 EOF
-bzl build --nobuild @checker//:libProbe.so
+bzl build --nobuild @checker//:Probe
 
 mkdir internal
 cat >internal/BUILD.bazel <<'EOF'
 load("@aobus_toolchain//rules/private:source_tools.bzl", "single_file")
 load("@aobus_toolchain//rules/analysis:compiles.bzl", "compile_targets")
+load("@aobus_toolchain//rules/analysis:includes.bzl", "stdlib_includes")
 load("@aobus_toolchain//rules/testing:coverage.bzl", "lcov_merger")
 load("@aobus_toolchain//rules/llvm:sdk.bzl", "llvm_sdk")
 load("@aobus_toolchain//rules/llvm:windows.bzl", "windows_llvm_sdk")
 EOF
 expect_failure 'source_tools.bzl is not visible for loading' bzl query --check_bzl_visibility //internal:all
 require_error 'compiles.bzl is not visible for loading'
+require_error 'includes.bzl is not visible for loading'
 require_error 'coverage.bzl is not visible for loading'
 require_error 'sdk.bzl is not visible for loading'
 require_error 'windows.bzl is not visible for loading'

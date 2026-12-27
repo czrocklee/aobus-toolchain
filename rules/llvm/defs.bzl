@@ -8,7 +8,7 @@ def clang_tidy_plugin(name, srcs, deps = None, visibility = None):
     """Build a C++26 shared object that uses the host's registry.
 
     Args:
-        name: Plugin filename, including .so on Linux or .dylib on macOS.
+        name: Target name without the lib prefix or extension, or an explicit plugin filename.
         srcs: Checker sources and the consumer's registration unit.
         deps: Header-only dependencies, not LLVM or Clang libraries.
         visibility: Bazel visibility for the plugin target.

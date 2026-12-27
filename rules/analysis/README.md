@@ -40,6 +40,8 @@ The database is local to this output base. Regenerate it after compiler, profile
 
 ## Build native reports
 
+For the default `@local_llvm_sdk//:clang-tidy` host, [enable the Linux LLVM 23 SDK](../llvm/README.md#linux-and-macos-plugins) in your `MODULE.bazel`. To use only built-in checks without that SDK, set `host` to a standalone clang-tidy file or an executable target. Both configuration verification and analysis receive the target's runfiles.
+
 Omit `config` to use the Aobus profiles for clang-tidy 23. Both treat warnings as errors. No plugin or configuration file in your checkout is required.
 
 Both profiles check included project headers, including generated headers. They suppress lint diagnostics from external Bazel repositories, even when a local `cc_library` forwards those headers with `include_prefix`. Compiler errors still fail the build.
@@ -62,8 +64,6 @@ clang_tidy(
 - `relaxed` keeps that baseline but [disables selected checks](defs.bzl) for tests, including magic numbers, identifier length, cognitive complexity and both names of the C-style array check. It applies to `test/` and `testing/` at the root or directly under `core/<component>/`, `app/<component>/` or `frontend/<component>/`.
 
 All other paths are strict, including explicitly selected `test/lint/fixture/` cases and paths such as `core/audio/src/test/`. No selected files are skipped. Set `profile = "strict"` or `profile = "relaxed"` to force one policy across the entire selection.
-
-The default host uses the [Linux LLVM 23 SDK](../llvm/README.md#sdk-requirements). To use only built-in checks without importing that SDK, set `host` to a standalone clang-tidy file or an executable target. Both configuration verification and analysis receive the target's runfiles.
 
 Use `extra_checks` to append ordered clang-tidy globs after the profile or custom configuration, for example `extra_checks = ["clang-analyzer-core.*", "-modernize-use-nullptr"]`. For Aobus plugin checks, supply both `plugin = ":libAobusTidy.so"` and `extra_checks = ["aobus-*"]`. The plugin builds in the execution configuration. Loading a plugin alone does not select its checks. The profiles do not set plugin-specific source roots or path options.
 

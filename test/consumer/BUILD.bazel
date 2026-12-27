@@ -1,6 +1,8 @@
 load("@aobus_toolchain//rules/analysis:defs.bzl", "compile_commands")
-load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_plugin")
+load("@aobus_toolchain//rules/cxx:defs.bzl", "cxx_mode")
+load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_host", "clang_tidy_plugin")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 CHECKOUT_FILES = [
     "BUILD.bazel",
@@ -9,6 +11,9 @@ CHECKOUT_FILES = [
     "app.cpp",
     "check_commands.py",
     "check_probe.py",
+    "migration.cpp",
+    "native.cpp",
+    "sample data.json",
 ]
 
 filegroup(
@@ -20,11 +25,39 @@ filegroup(
     visibility = ["//:__pkg__"],
 )
 
-cc_binary(
+cxx_mode(
+    cc_binary,
     name = "app",
     srcs = ["app.cpp"],
-    copts = ["-std=c++20"],
+    standard = 20,
     visibility = ["//:__pkg__"],
+)
+
+cxx_mode(
+    cc_binary,
+    name = "migration",
+    srcs = ["migration.cpp"],
+    standard = 20,
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "sample",
+    srcs = ["sample data.json"],
+)
+
+cxx_mode(
+    cc_test,
+    name = "native",
+    size = "small",
+    srcs = ["native.cpp"],
+    args = ["$(rlocationpath :sample)"],
+    cxxopts = ["-DEXPECTED_SAMPLE=42"],
+    data = [":sample"],
+    linkstatic = True,
+    standard = 26,
+    visibility = ["//:__pkg__"],
+    deps = ["@rules_cc//cc/runfiles"],
 )
 
 # Recursive queries also follow manual targets into the host LLVM SDK.
@@ -39,4 +72,14 @@ _ = not repo_name() and [
         name = "plugin_commands",
         targets = [":libProbe.so"],
     ),
-]
+] + ([] if package_name() else [
+    # Only the isolated consumer requests the other platforms' checkers.
+    clang_tidy_plugin(
+        name = "libProbe.dylib",
+        srcs = ["Probe.cpp"],
+    ),
+    clang_tidy_host(
+        name = "probe_tidy",
+        srcs = ["Probe.cpp"],
+    ),
+])

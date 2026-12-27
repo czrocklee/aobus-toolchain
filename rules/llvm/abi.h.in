@@ -10,6 +10,12 @@
 #error "Plugin exception handling does not match the LLVM SDK"
 #endif
 
+#if AOBUS_LLVM_SDK_LIBCXX
+#include <version>
+#if !defined(_LIBCPP_VERSION) || _LIBCPP_ABI_VERSION != 1
+#error "Plugin libc++ ABI does not match the LLVM SDK"
+#endif
+#else
 #if __has_include(<bits/c++config.h>)
 #include <bits/c++config.h>
 #endif
@@ -17,4 +23,5 @@
 #if !__has_include(<bits/c++config.h>) || defined(_GLIBCXX_DEBUG) || \
     !defined(_GLIBCXX_USE_CXX11_ABI) || _GLIBCXX_USE_CXX11_ABI != AOBUS_LLVM_SDK_CXX11_ABI
 #error "Plugin libstdc++ ABI does not match the LLVM SDK"
+#endif
 #endif

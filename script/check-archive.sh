@@ -36,7 +36,10 @@ if ! ./script/package.sh | cmp -s - "$archive"; then
   echo "Archive does not match this checkout: $archive" >&2
   exit 1
 fi
-tar -xOzf "$archive" LICENSE | cmp - LICENSE
+# Linux consumers never compile the Windows host.
+for file in LICENSE rules/llvm/ClangTidyMain.cpp rules/llvm/windows_abi.h; do
+  tar -xOzf "$archive" "$file" | cmp - "$file"
+done
 tar -xOzf "$archive" BUILD.bazel | cmp - /dev/null
 
 python3 test/format.py "$archive" "$expected"

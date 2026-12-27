@@ -28,11 +28,19 @@ jobs:
             experimental-features = nix-command flakes
             sandbox = true
 
+      - name: Use the pinned Bash for nix-shell without a nixpkgs channel
+        run: |
+          shell=$(nix-build --no-out-link -E '(import ./nix/pinned.nix).bashInteractive')
+          echo "NIX_BUILD_SHELL=$shell/bin/bash" >> "$GITHUB_ENV"
+
       - name: Check formatting, lint and source coverage with Bazel
         run: nix-shell --pure --run 'bazel test //:verify'
 
-      - name: Build the root module including the manual coverage target
-        run: nix-shell --pure --run 'bazel build //... //rules/testing:lcov_merger'
+      - name: Query and build the root module including the manual coverage target
+        run: nix-shell --pure --run 'bazel query "deps(//...)" >/dev/null && bazel build //... //rules/testing:lcov_merger'
+
+      - name: Test the native consumer against this checkout
+        run: nix-shell --pure --run 'python3 -B test/native.py'
 
       - name: Test the archive with GCC, Clang and both LLVM SDKs
         run: nix-shell --pure test/llvm.nix --run './script/check-archive.sh --require-dual-llvm'
@@ -65,3 +73,29 @@ jobs:
             dist/aobus-rules.tar.gz.sha256
           if-no-files-found: error
           retention-days: 14
+
+  native:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-x86_64
+            runner: macos-15-intel
+            python: python3
+          - target: macos-arm64
+            runner: macos-15
+            python: python3
+          - target: windows-x86_64
+            runner: windows-2025-vs2026
+            python: python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the host and install pinned Bazel and LLVM
+        run: ${{ matrix.python }} script/native-tools.py ${{ matrix.target }} "${{ runner.temp }}/native"
+      - name: Build, test, run and check native diagnostics
+        run: ${{ matrix.python }} -B test/native.py "${{ runner.temp }}/native"

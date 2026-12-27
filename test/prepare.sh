@@ -10,7 +10,7 @@ work=$1
 fixture=$2
 mkdir "$work/root"
 shopt -s nullglob
-cp .bazelversion MODULE.bazel.lock test/"$fixture"/{BUILD.bazel,MODULE.bazel,*.cpp} "$work/root/"
+cp .bazelversion MODULE.bazel.lock test/"$fixture"/{BUILD.bazel,MODULE.bazel,*.cpp,*.json} "$work/root/"
 if [[ $# == 2 ]]; then
   ./script/package.sh >"$work/rules.tar.gz"
 else

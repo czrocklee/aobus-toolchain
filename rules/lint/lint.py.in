@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import glob
 import json
 import os
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 MANIFEST = "@MANIFEST@"
 
 
-def arguments(linter, config):
+def arguments(linter, config, shellcheck):
     if linter == "ruff":
         return [
             "check",
@@ -34,11 +35,117 @@ def arguments(linter, config):
             "-format=json",
         ]
     if linter == "actionlint":
-        flags = ["-shellcheck=", "-pyflakes="]
+        flags = [f"-shellcheck={shellcheck or ''}", "-pyflakes="]
         if config:
             flags.append(f"-config-file={config}")
         return flags
+    if linter == "deadnix":
+        return ["--fail", "--hidden", "--output-format", "json"]
+    if linter == "markdownlint":
+        # run-con intercepts --config and rejects valid JSONC.
+        return ["--dot", "-c", config, "--ignore-path", os.devnull]
     sys.exit(f"Unknown linter: {linter}")
+
+
+def lint_toml(tool, directory, files):
+    os.environ.pop("TAPLO_CONFIG", None)
+    # Taplo 0.10 still follows document schema URLs with --no-schema.
+    schema = directory.parent / "taplo-schema.json"
+    schema.write_text("{}")
+    command = [tool, "lint", "--no-auto-config", "--schema", schema.as_uri(), "--"]
+    failed = False
+    paths = []
+    for name in files:
+        path = directory / name
+        # Taplo globs the entire path and URL-decodes even literal percent escapes.
+        if "%" not in name:
+            paths.append(glob.escape(str(path)))
+            continue
+        result = subprocess.run(
+            [*command, "-"],
+            cwd=directory,
+            input=path.read_bytes(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        if result.stdout or result.returncode:
+            print(f"{name}:", file=sys.stderr)
+            sys.stderr.buffer.write(result.stdout)
+        failed |= result.returncode != 0
+    if paths:
+        result = subprocess.run([*command, *paths], cwd=directory, check=False)
+        failed |= result.returncode != 0
+    return failed
+
+
+def lint_statix(tool, directory, files):
+    command = [
+        tool,
+        "check",
+        "--config",
+        os.devnull,
+        "--unrestricted",
+        "--format",
+        "errfmt",
+    ]
+    # Statix skips the exact basename .nix even when passed as an explicit path.
+    hidden = [name for name in files if os.path.basename(name) == ".nix"]
+    status = 0
+    if len(hidden) < len(files):
+        result = subprocess.run([*command, "--", "."], cwd=directory, check=False)
+        status = result.returncode
+    for name in hidden:
+        result = subprocess.run(
+            [*command, "--stdin"],
+            cwd=directory,
+            input=(directory / name).read_bytes(),
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+        output = result.stdout.replace(b"<stdin>>", os.fsencode(name) + b">")
+        sys.stdout.buffer.write(output)
+        status = status or result.returncode
+    return status
+
+
+def lint_deadnix(command, files, directory):
+    # --fail covers unused bindings, but read and parse errors only emit reports.
+    result = subprocess.run(
+        [*command, *files], cwd=directory, stdout=subprocess.PIPE, check=False
+    )
+    failed = result.returncode != 0
+    for line in result.stdout.splitlines():
+        try:
+            report = json.loads(line)
+            name, issues = report["file"], report["results"]
+            if not isinstance(name, str) or not isinstance(issues, list):
+                raise TypeError("expected a file name and a list of results")
+            for issue in issues:
+                location = name
+                if "line" in issue:
+                    location += f":{issue['line']}:{issue['column']}"
+                print(f"{location}: {issue['message']}", file=sys.stderr)
+                failed = True
+        except (KeyError, TypeError, ValueError) as error:
+            print(f"Invalid deadnix output: {error}", file=sys.stderr)
+            sys.stderr.buffer.write(line + b"\n")
+            failed = True
+    return failed
+
+
+def markdownlint_config(directory, config):
+    # markdownlint-cli merges run-con settings even with an explicit config.
+    for path in ("/etc/markdownlintrc", "/etc/markdownlint/config"):
+        if Path(path).is_file():
+            sys.exit(f"Cannot isolate markdownlint from system config: {path}")
+    for key in list(os.environ):
+        if key.lower().startswith("markdownlint_"):
+            del os.environ[key]
+    os.environ["HOME"] = str(directory)
+    empty = directory / ".markdownlintrc"
+    empty.write_text("{}")
+    return config or empty
 
 
 def buildifier_path(config):
@@ -92,24 +199,50 @@ def main():
     root = Path.cwd()
     job = json.loads(Path(MANIFEST).read_text(encoding="utf-8"))
     linter = job["linter"]
+    tool = root / job["tool"]
     config = root / job["config"] if job["config"] else None
-    command = [root / job["tool"], *arguments(linter, config), "--"]
+    shellcheck = root / job["shellcheck"] if "shellcheck" in job else None
+    if shellcheck:
+        # Actionlint may skip an unusable wrapper or never invoke it for uses-only jobs.
+        for executable in (shellcheck, root / job["shellcheck_tool"]):
+            if not shutil.which(str(executable)):
+                sys.exit(f"Cannot execute ShellCheck: {executable}")
     files = job["files"]
     parent = workflow_tempdir() if linter == "actionlint" else None
-    with tempfile.TemporaryDirectory(dir=parent) as tmp:
+    if linter == "taplo" and "%" in tempfile.gettempdir():
+        # Taplo also URL-decodes the schema file path twice.
+        parent = "/tmp"
+    with tempfile.TemporaryDirectory(dir=parent) as staging:
+        # Keep tool configuration outside the workspace-relative source tree.
+        tmp = Path(staging) / "src"
         for name in files:
-            target = Path(tmp) / name
+            target = tmp / name
             target.parent.mkdir(parents=True, exist_ok=True)
             # Preserve executable bits for Ruff's shebang checks.
             shutil.copy(root / name, target)
+            if linter == "statix":
+                # Statix skips non-UTF-8 files without failing the check.
+                try:
+                    target.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    sys.exit(f"Invalid UTF-8: {name}")
         if linter == "ruff":
             os.environ.pop("RUFF_OUTPUT_FILE", None)
-        elif linter == "shellcheck":
+        elif linter in ("shellcheck", "actionlint"):
             os.environ.pop("SHELLCHECK_OPTS", None)
+        elif linter == "markdownlint":
+            config = markdownlint_config(tmp.parent, config)
+        elif linter == "statix":
+            return lint_statix(tool, tmp, files)
+        elif linter == "taplo":
+            return lint_toml(tool, tmp, files)
+        command = [tool, *arguments(linter, config, shellcheck), "--"]
+        if linter == "deadnix":
+            return lint_deadnix(command, files, tmp)
         if linter == "buildifier":
             # Anchor // loads to the staged sources, not an enclosing workspace.
             if "MODULE.bazel" not in files:
-                (Path(tmp) / "MODULE.bazel").touch()
+                (tmp / "MODULE.bazel").touch()
             # A configured path accepts only one input and replaces its reported name.
             path = buildifier_path(config)
             size = 1 if path else 100

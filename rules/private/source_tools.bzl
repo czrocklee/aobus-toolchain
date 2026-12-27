@@ -53,8 +53,12 @@ FORMAT_EXTENSIONS = {
 LINT_EXTENSIONS = {
     "actionlint": ["yaml", "yml"],
     "buildifier": FORMAT_EXTENSIONS["buildifier"],
+    "deadnix": FORMAT_EXTENSIONS["alejandra"],
+    "markdownlint": ["md", "markdown"],
     "ruff": FORMAT_EXTENSIONS["ruff"],
     "shellcheck": _SHELL,
+    "statix": FORMAT_EXTENSIONS["alejandra"],
+    "taplo": FORMAT_EXTENSIONS["taplo"],
 }
 
 _BASENAMES = {

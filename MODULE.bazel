@@ -59,6 +59,21 @@ local_tool(
 )
 
 local_tool(
+    name = "deadnix",
+    tool = "deadnix",
+)
+
+local_tool(
+    name = "markdownlint",
+    tool = "markdownlint",
+)
+
+local_tool(
     name = "shellcheck",
     tool = "shellcheck",
+)
+
+local_tool(
+    name = "statix",
+    tool = "statix",
 )

@@ -9,11 +9,14 @@ in
       pkgs.actionlint
       pkgs.alejandra
       pkgs.buildifier
+      pkgs.deadnix
+      pkgs.markdownlint-cli
       pkgs.prettier
       pkgs.python3
       pkgs.ruff
       pkgs.shellcheck
       pkgs.shfmt
+      pkgs.statix
       pkgs.taplo
       llvm.clang
       llvm.clang-unwrapped

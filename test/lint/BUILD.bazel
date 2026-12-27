@@ -13,20 +13,28 @@ lint(
         ".github/workflows/check.yml",
         ".github/workflows/except.yml",
         ".github/workflows/nested/ignored.yml",
+        ".markdownlintrc/guide.md",
+        ".taplo.toml",
         "BUILD",
         "WORKSPACE",
         "command.py",
+        "data%20set.toml",
+        "data[1].toml",
         "docs/.github/workflows/ignored.yaml",
         "example.bash",
         "example.bats",
         "example.bazel",
         "example.bzl",
+        "example.markdown",
+        "example.md",
         "example.py",
+        "example.py.in",
         "example.pyi",
         "example.sh",
         "ignored.txt",
         "ignored.yaml",
         "lib/caller.sh",
+        "taplo-schema.json/example.toml",
     ],
     actionlint_config = ":runners.yaml",
     buildifier_config = ":warnings.json",
@@ -35,11 +43,54 @@ lint(
         "shellcheck",
         "buildifier",
         "actionlint",
+        "taplo",
+        "markdownlint",
     ],
+    markdownlint_config = ":docs.jsonc",
     ruff_config = ":imports.toml",
     shellcheck_config = ":shell.rc",
     shellcheck_srcs = ["lib/helper"],
+    templates = True,
     tools = {"shellcheck": ":driver"},
+)
+
+[lint(
+    name = name,
+    srcs = [".github/workflows/inline.yml"],
+    actionlint_config = ":runners.yaml",
+    actionlint_shellcheck = True,
+    linters = ["actionlint"],
+    tools = tools,
+) for name, tools in {
+    "embedded": {"shellcheck": ":driver"},
+    "embedded_host": None,
+    "embedded_blocked": {"shellcheck": ":tools/shellcheck"},
+}.items()]
+
+lint(
+    name = "default_docs",
+    srcs = ["example.md"],
+    linters = ["markdownlint"],
+)
+
+lint(
+    name = "nix",
+    srcs = [
+        "example.nix",
+        "lib/.nix",
+        "lib/other.nix",
+    ],
+    linters = [
+        "statix",
+        "deadnix",
+    ],
+)
+
+lint(
+    name = "invalid_report",
+    srcs = ["example.nix"],
+    linters = ["deadnix"],
+    tools = {"deadnix": ":broken-deadnix"},
 )
 
 lint(
@@ -61,7 +112,10 @@ lint(
 
 lint(
     name = "python_only",
-    srcs = ["example.py"],
+    srcs = [
+        "example.py",
+        "example.py.in",
+    ],
     linters = ["ruff"],
     tools = None,
 )
@@ -71,7 +125,10 @@ lint(
     srcs = ["ignored.yaml"],
     linters = [
         "actionlint",
+        "deadnix",
+        "markdownlint",
         "shellcheck",
+        "statix",
     ],
 )
 

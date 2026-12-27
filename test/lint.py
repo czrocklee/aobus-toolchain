@@ -9,17 +9,21 @@ from pathlib import Path
 
 from fixture import prepare, workspace
 
-WORKFLOW = """on: push
+USES_ONLY = """on: push
 jobs:
   shared:
     uses: ./.github/workflows/not-in-srcs.yml
-  test:
+"""
+WORKFLOW = (
+    USES_ONLY
+    + """  test:
     runs-on: project-runner
     steps:
       - run: echo $TEST
       - shell: python
         run: print(undefined_name)
 """
+)
 SHELL = "#!/usr/bin/env bash\necho $1\n"
 
 
@@ -31,6 +35,7 @@ def exercise(work):
         "--repo_env=CLANG_INCLUDE_DIR=/missing",
         "--test_env=RUFF_OUTPUT_FILE=/dev/null",
         "--test_env=SHELLCHECK_OPTS=--exclude=SC2164",
+        "--test_env=TAPLO_CONFIG=.taplo.toml",
         compiler="clang",
         merge_output=True,
     )
@@ -39,7 +44,15 @@ def exercise(work):
     (root / "lib").mkdir()
     check_load_and_shellcheck_srcs(root, bazel)
     shell_tool = root / "shell-tool"
-    shell_tool.symlink_to(shutil.which("shellcheck"))
+    shell_tool.write_text(f"""#!/bin/sh
+for arg do
+    case "$arg" in
+        -x|--external-sources) echo "unexpected $arg" >&2; exit 1;;
+    esac
+done
+exec {shlex.quote(shutil.which("shellcheck"))} "$@"
+""")
+    shell_tool.chmod(0o755)
     (root / "lib/caller.sh").write_text("#!/bin/bash\n. ./helper\n")
     command = root / "command.py"
     command.write_text("#!/usr/bin/env python3\nprint(42)\n")
@@ -51,8 +64,10 @@ exclude = ["example.py", "example.pyi"]
 [lint]
 select = ["I001", "EXE001"]
 """)
+    (root / ".taplo.toml").write_text('exclude = ["**/data*.toml"]\n')
     shell_config = root / "shell.rc"
     shell_config.write_text("disable=SC2086\n")
+    (root / "docs.jsonc").write_text('{"MD041": false,}\n')
     (root / "warnings.json").write_text('{"warnings": "-module-docstring"}\n')
     (root / "runners.yaml").write_text(
         "self-hosted-runner:\n  labels: [project-runner]\n"
@@ -72,7 +87,7 @@ select = ["I001", "EXE001"]
     )
     cases = {
         "ruff": (
-            ["example.py", "example.pyi"],
+            ["example.py", "example.py.in", "example.pyi"],
             "import os\nimport sys\n",
             "import sys\nimport os\n",
             "I001",
@@ -95,22 +110,69 @@ select = ["I001", "EXE001"]
             WORKFLOW.replace("project-runner", "bad-runner"),
             "[runner-label]",
         ),
+        "taplo": (
+            ["data[1].toml", "data%20set.toml", "taplo-schema.json/example.toml"],
+            "#:schema ./missing.json\nx=1\n",
+            "x = 1\nx = 2\n",
+            "conflicting keys",
+        ),
+        "markdownlint": (
+            ["example.md", "example.markdown", ".markdownlintrc/guide.md"],
+            "Text.\n",
+            "#  Heading\n",
+            "MD019",
+        ),
     }
     for names, good, _, _ in cases.values():
         for name in names:
-            (root / name).write_text(good)
-    # A temp directory under this checkout must not make Actionlint resolve
-    # the consumer's workflow calls against this repository's .github/.
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(good)
+    # Exercise config discovery above a staging directory inside this checkout.
+    # Taplo also treats the parent path as a glob.
     dist = Path.cwd() / "dist"
     dist.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dist) as tmp:
-        bazel(
-            "test",
-            "//:lint_actionlint",
+    with tempfile.TemporaryDirectory(dir=dist, prefix="lint[1]") as tmp:
+        Path(tmp, "statix.toml").write_text('disabled = ["manual_inherit"]\n')
+        home = Path(tmp, "home")
+        home.mkdir()
+        Path(tmp, ".markdownlintrc").write_text('{"MD041": false}\n')
+        (home / ".markdownlintrc").write_text('{"MD019": false}\n')
+        env = ["env", f"TMPDIR={tmp}", f"HOME={home}", "markdownlint_MD025=warning"]
+        flags = [
             "--test_output=errors",
             f"--sandbox_writable_path={tmp}",
-            "--run_under=" + shlex.join(["env", f"TMPDIR={tmp}"]),
-        )
+            "--run_under=" + shlex.join(env),
+        ]
+        bazel("test", *flags, "//:default_docs", error="example.md:1 error MD041")
+        doc = root / "example.md"
+        doc.write_text("#  First\n\n# Second\n")
+        log = bazel("test", *flags, "//:lint_markdownlint", error="error MD019")
+        assert "error MD025" in log and "error MD041" not in log, log
+        doc.write_text(cases["markdownlint"][1])
+        check_workflows(root, bazel, flags)
+        check_nix(root, bazel, flags)
+        percent = Path(tmp, "lint%20tmp")
+        percent.mkdir()
+        percent_flags = [
+            f"--sandbox_writable_path={percent}",
+            "--run_under=" + shlex.join(["env", f"TMPDIR={percent}"]),
+            "--test_output=all",
+        ]
+        paths, good, bad, diagnostic = cases["taplo"]
+        for name in paths:
+            (root / name).write_text(bad)
+            options = percent_flags if "%" in name else flags
+            log = bazel("test", *options, "//:lint_taplo", error=diagnostic)
+            assert name in log, log
+            (root / name).write_text(good)
+        log = bazel("test", *percent_flags, "//:lint_taplo")
+        assert "data%20set.toml:" not in log, log
+        source = root / "data%20set.toml"
+        source.write_text("#:schema\nx=1\n")
+        log = bazel("test", *percent_flags, "//:lint_taplo")
+        assert "data%20set.toml:" in log and "empty schema directive" in log, log
+        source.write_text(good)
     bazel("test", "--test_output=errors", "//:lint")
 
     def check_invalidation(tool, diagnostic):
@@ -142,11 +204,10 @@ select = ["I001", "EXE001"]
     shell_config.write_text("")
     check_invalidation("shellcheck", "SC2086")
     shell_config.write_text("disable=SC2086\n")
-    bazel("test", "//:lint_shellcheck")
-    shell_tool.unlink()
+    bazel("test", "//:lint_shellcheck", "//:embedded")
     shell_tool.write_text("#!/bin/sh\necho 'changed shellcheck' >&2\nexit 1\n")
-    shell_tool.chmod(0o755)
     check_invalidation("shellcheck", "changed shellcheck")
+    bazel("test", "--test_output=errors", "//:embedded", error="changed shellcheck")
 
     # The configured path controls file type as well as diagnostic locations.
     (root / "warnings.json").write_text('{"path": "virtual/BUILD.bazel"}\n')
@@ -159,6 +220,93 @@ select = ["I001", "EXE001"]
         error='virtual/BUILD.bazel:1: load: Loaded symbol "foo" is unused',
     )
     print("Passed: lint diagnostics, source scope, configs and per-tool caching.")
+
+
+def check_workflows(root, bazel, flags):
+    # Only the opt-in test should diagnose the same unquoted variable.
+    bazel("test", *flags, "//:lint_actionlint")
+    inline = root / ".github/workflows/inline.yml"
+    tools = root / "tools"
+    tools.mkdir()
+    (tools / "actionlint").symlink_to(shutil.which("actionlint"))
+    (tools / "shellcheck").write_text("#!/bin/sh\nexit 0\n")
+    for workflow in (USES_ONLY, WORKFLOW):
+        inline.write_text(workflow)
+        log = bazel(
+            "test", *flags, "//:embedded_blocked", error="Cannot execute ShellCheck:"
+        )
+        assert "tools/shellcheck" in log and "Traceback" not in log, log
+
+    inline.write_text(WORKFLOW)
+    bazel(
+        "test",
+        *flags,
+        f"--repo_env=PATH={tools}",
+        "//:embedded_host",
+        error="Missing shellcheck:",
+    )
+    for target in ("//:embedded", "//:embedded_host"):
+        log = bazel(
+            "test",
+            *flags,
+            "--test_env=SHELLCHECK_OPTS=--exclude=SC2086",
+            target,
+            error="SC2086:info:",
+        )
+        assert "inline.yml:" in log and inline.read_text() == WORKFLOW, log
+
+    # Reading this undeclared helper would trigger SC2128 on the array.
+    helper = root.parent / "helper.sh"
+    helper.write_text("HELPER=(one two)\n")
+    script = f'source {shlex.quote(str(helper))}; echo "$HELPER"'
+    inline.write_text(WORKFLOW.replace("echo $TEST", script))
+    bazel("test", *flags, "//:embedded", "//:embedded_host")
+
+
+def check_nix(root, bazel, flags):
+    (root / "example.nix").write_text("x: x\n")
+    broken = root / "broken-deadnix"
+    for output in ("unexpected diagnostic", '{"file":"example.nix","results":{}}'):
+        broken.write_text(f"#!/bin/sh\necho '{output}'\n")
+        broken.chmod(0o755)
+        log = bazel(
+            "test", *flags, "//:invalid_report", error="Invalid deadnix output:"
+        )
+        assert output in log and "Traceback" not in log, log
+
+    paths = ("lib/other.nix", "lib/.nix")
+    for name in paths:
+        (root / name).write_text("x: x\n")
+    for name in paths:
+        check_nix_file(root, bazel, flags, name)
+        (root / name).write_text("x: x\n")
+
+
+def check_nix_file(root, bazel, flags, name):
+    source = root / name
+    # Both tests depend on the same sources, but only one should fail at a time.
+    for tool, other, bad, diagnostic in (
+        ("statix", "deadnix", "x: { x = x; }\n", "better written with"),
+        ("deadnix", "statix", "x: 1\n", "Unused lambda argument: x"),
+    ):
+        source.write_text(bad)
+        log = bazel("test", "--keep_going", *flags, "//:nix", error=diagnostic)
+        assert f"FAIL: //:nix_{tool} " in log, log
+        assert re.search(rf"//:nix_{other}\s+PASSED", log), log
+        assert re.search(rf"{re.escape(name)}[:>]1:", log), log
+        assert source.read_bytes() == bad.encode(), tool
+
+    for content, diagnostic in (
+        (b"{ a = ; }\n", "TOKEN_SEMICOLON"),
+        (b"# \xe9\nx: x\n", "UTF-8"),
+    ):
+        source.write_bytes(content)
+        log = bazel("test", "--keep_going", *flags, "//:nix", error=diagnostic)
+        for tool in ("deadnix", "statix"):
+            assert f"FAIL: //:nix_{tool} " in log, log
+            output = (root / f"bazel-testlogs/nix_{tool}/test.log").read_text()
+            assert name in output and diagnostic in output, output
+        assert source.read_bytes() == content
 
 
 def check_load_and_shellcheck_srcs(root, bazel):
@@ -205,6 +353,7 @@ old()
 
 def check_selection(work, root, bazel):
     (root / "example.py").write_text("x = 1\n")
+    (root / "example.py.in").write_text("not valid Python!\n")
     (root / "ignored.yaml").write_text("invalid: [\n")
     tools = work / "tools"
     tools.mkdir()
@@ -222,7 +371,15 @@ def check_selection(work, root, bazel):
     bazel("test", path, "//:python_only", error="Missing ruff:")
     (tools / "ruff").symlink_to(shutil.which("ruff"))
     bazel("test", path, "//:python_only")
-    for tool in ("actionlint", "shellcheck", "format_buildifier"):
+    for tool in (
+        "actionlint",
+        "deadnix",
+        "markdownlint",
+        "shellcheck",
+        "statix",
+        "format_buildifier",
+        "format_taplo",
+    ):
         assert not list(repos.glob(f"*+{tool}")), tool
     bazel("test", path, "//:unmatched")
     for name in ("foo", "lint-foo", "lint_foo"):

@@ -5,7 +5,7 @@ load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
 visibility("private")
 
-_CompileInfo = provider("Transitive main-repository C++ compile actions.", fields = ["units"])
+_CompileInfo = provider("Transitive main-repository C++ compile actions.", fields = ["units", "external_aliases"])
 _SOURCE_EXTENSIONS = ["cc", "cpp", "cxx", "c++", "C"]
 _DEPENDENCY_ATTRS = ["deps", "implementation_deps"]
 
@@ -61,11 +61,24 @@ def _compile_args(argv, label):
         fail("Expected -c source in CppCompile for %s" % label)
     return source, output, tuple(driver_only), tuple(operands)
 
+def _external_aliases(target, deps):
+    # A local cc_library can put headers from several repositories in the
+    # same virtual include tree. Its symlink inputs retain the original owners.
+    aliases = []
+    for action in target.actions:
+        if action.mnemonic != "Symlink":
+            continue
+        inputs = action.inputs.to_list()
+        if len(inputs) == 1 and inputs[0].owner.repo_name:
+            aliases.extend([file for file in action.outputs.to_list() if "/_virtual_includes/" in file.path])
+    return depset(aliases, transitive = [dep.external_aliases for dep in deps])
+
 def _compiles_impl(target, ctx):
     if ctx.label.repo_name or CcInfo not in target or ctx.configuration.is_tool_configuration():
-        return [_CompileInfo(units = depset())]
+        return [_CompileInfo(units = depset(), external_aliases = depset())]
     dependencies = [dep for name in _DEPENDENCY_ATTRS for dep in getattr(ctx.rule.attr, name, [])]
-    transitive = [dep[_CompileInfo].units for dep in dependencies if _CompileInfo in dep]
+    transitive = [dep[_CompileInfo] for dep in dependencies if _CompileInfo in dep]
+    external_aliases = _external_aliases(target, transitive)
     headers = [target[CcInfo].compilation_context.headers]
     headers.extend([dep[CcInfo].compilation_context.headers for dep in dependencies if CcInfo in dep])
     closure = depset(getattr(ctx.rule.files, "additional_compiler_inputs", []), transitive = headers)
@@ -98,10 +111,15 @@ def _compiles_impl(target, ctx):
             object = objects[output],
             argv = tuple(argv),
             inputs = depset(transitive = [action.inputs, closure]),
+            headers = closure,
+            external_aliases = external_aliases,
             compiler = toolchain.compiler,
             includes = includes,
         ))
-    return [_CompileInfo(units = depset(units, transitive = transitive))]
+    return [_CompileInfo(
+        units = depset(units, transitive = [dep.units for dep in transitive]),
+        external_aliases = external_aliases,
+    )]
 
 _compiles = aspect(
     implementation = _compiles_impl,

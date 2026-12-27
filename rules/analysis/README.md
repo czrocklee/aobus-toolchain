@@ -40,12 +40,12 @@ The database is local to this output base. Regenerate it after compiler, profile
 
 ## Build native reports
 
-Use a self-contained clang-tidy configuration. Check selection and failure policy belong to the consumer. For example, put these lines in `checks.yaml` to make a finding fail the build:
+Omit `config` to use the Aobus profiles for clang-tidy 23. Both treat warnings as errors. No plugin or configuration file in your checkout is required.
 
-```yaml
-Checks: "-*,modernize-use-nullptr"
-WarningsAsErrors: "*"
-```
+Both profiles check included project headers, including generated headers. They suppress lint diagnostics from external Bazel repositories, even when a local `cc_library` forwards those headers with `include_prefix`. Compiler errors still fail the build.
+
+- Clang treats headers found through `-isystem` as system headers, even in your project. Use `headers` to check those files separately.
+- When project and external headers share an include tree, the profiles filter diagnostics without rewriting paths. Clang resolves `#include` and `__has_include` as usual, and `__FILE__` retains the virtual include prefix.
 
 ```starlark
 load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy")
@@ -53,11 +53,25 @@ load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy")
 clang_tidy(
     name = "lint",
     targets = [":app"],
-    config = "checks.yaml",
 )
 ```
 
-The default host uses the [Linux LLVM 23 SDK](../llvm/README.md#sdk-requirements). To use only built-in checks without importing that SDK, set `host` to a standalone clang-tidy file or an executable target. Both configuration verification and analysis receive the target's runfiles. To add custom checks, set `plugin` to the shared object target and enable its checks in the configuration. The plugin builds in the execution configuration.
+`profile = "auto"` (the default) chooses by workspace-relative path for each source and each separately checked header, even when the owner or dependency uses a different profile:
+
+- `strict` uses the [Aobus baseline](strict.yaml), including naming, correctness, modernization, portability and performance checks.
+- `relaxed` keeps that baseline but [disables selected checks](defs.bzl) for tests, including magic numbers, identifier length, cognitive complexity and both names of the C-style array check. It applies to `test/` and `testing/` at the root or directly under `core/<component>/`, `app/<component>/` or `frontend/<component>/`.
+
+All other paths are strict, including explicitly selected `test/lint/fixture/` cases and paths such as `core/audio/src/test/`. No selected files are skipped. Set `profile = "strict"` or `profile = "relaxed"` to force one policy across the entire selection.
+
+The default host uses the [Linux LLVM 23 SDK](../llvm/README.md#sdk-requirements). To use only built-in checks without importing that SDK, set `host` to a standalone clang-tidy file or an executable target. Both configuration verification and analysis receive the target's runfiles.
+
+Use `extra_checks` to append ordered clang-tidy globs after the profile or custom configuration, for example `extra_checks = ["clang-analyzer-core.*", "-modernize-use-nullptr"]`. For Aobus plugin checks, supply both `plugin = ":libAobusTidy.so"` and `extra_checks = ["aobus-*"]`. The plugin builds in the execution configuration. Loading a plugin alone does not select its checks. The profiles do not set plugin-specific source roots or path options.
+
+To replace the profiles and failure policy, pass `config = ":checks.yaml"` with a self-contained file. Do not set `profile` alongside `config`, even to `"auto"`. For example, this configuration reports null pointer conversions without promoting them to errors:
+
+```yaml
+Checks: "-*,modernize-use-nullptr"
+```
 
 Build the reports, then list the current target's outputs with the same configuration. Scanning `bazel-bin` can pick up old logs after sources are renamed or removed.
 
@@ -69,13 +83,13 @@ lint() {
 lint build && lint cquery --output=files
 ```
 
-Bazel verifies the configuration with the selected host and plugin before running one analysis per selected compile. Each action writes a diagnostic log, which can be empty. A nonzero exit prints the diagnostics and fails the build. The rule does not build the application. It declares the host, plugin, configuration, compiler inputs and full declared header closure, including private dependencies. An unread header can invalidate a report without invalidating the object. Use immutable compiler and system SDK installations; the rule does not package system libraries for remote execution.
+Bazel verifies each configuration used by the target once with the selected host and plugin before running one analysis per selected compile. Each action writes a diagnostic log, which can be empty. A nonzero exit prints the diagnostics and fails the build. The rule does not build the application. It declares the host, plugin, configuration, compiler inputs and full declared header closure, including private dependencies. An unread header can invalidate a report without invalidating the object. Use immutable compiler and system SDK installations; the rule does not package system libraries for remote execution.
 
 For an independent header check, add `headers = {"api.h": "src/api.cpp"}`. The key is a label for a single local header; the value is its owner's workspace-relative source path. The owner must match exactly one selected compile. The header runs as `c++-header` with that compile's flags and inputs. If a transition changes the owner's configuration, declare generated headers in the owner's inputs so the rule can select the matching output. Choose a configuration without precompiled headers or forced declarations that would mask missing includes.
 
 ## Run as a test
 
-Use `clang_tidy_test` **instead of** `clang_tidy` for a target that should participate in `bazel test`. It takes the same `targets`, `config`, `plugin`, `host` and `headers` attributes, plus common Bazel test attributes. By default, both `bazel build //...` and `bazel test //...` build the reports. This requires a Clang configuration and, with the default host, the LLVM 23 SDK.
+Use `clang_tidy_test` **instead of** `clang_tidy` for a target that should participate in `bazel test`. It accepts the same profiles, configuration and inputs, plus common Bazel test attributes. By default, both `bazel build //...` and `bazel test //...` build the reports. This requires a Clang configuration and, with the default host, the LLVM 23 SDK.
 
 If you also build with GCC or without the SDK, add `tags = ["manual"]` to the test and to any suite that explicitly includes it. Run the test or suite by label in the Clang configuration:
 
@@ -85,7 +99,6 @@ load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy_test")
 clang_tidy_test(
     name = "lint_cpp",
     targets = [":app"],
-    config = "checks.yaml",
     tags = ["manual"],
 )
 ```

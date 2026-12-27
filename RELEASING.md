@@ -2,7 +2,7 @@
 
 Packaging is a release step, not a prerequisite for a Bazel build. For development or a Git pin, [use the rules directly](README.md#try-the-rules). `dist/` holds local verification outputs, not the source of the module.
 
-A release consists of `aobus-rules.tar.gz` and `aobus-rules.tar.gz.sha256` from one reviewed revision. The archive root contains `MODULE.bazel`, an empty `BUILD.bazel`, the [MIT license](LICENSE) and `rules/`. Rule definitions, templates, default formatter configurations and the executable test launcher keep their paths under `rules/`. The archive excludes `MODULE.bazel.lock`, test fixtures, Nix files and compilers. The tag identifies the release; consumers pin the archive by SHA-256. There is no registry dependency on a published module version.
+A release consists of `aobus-rules.tar.gz` and `aobus-rules.tar.gz.sha256` from one reviewed revision. The archive root contains `MODULE.bazel`, an empty `BUILD.bazel`, the [MIT license](LICENSE) and `rules/`. Rule definitions, templates, default formatter and clang-tidy configurations and the executable test launcher keep their paths under `rules/`. The archive excludes `MODULE.bazel.lock`, test fixtures, Nix files and compilers. The tag identifies the release; consumers pin the archive by SHA-256. There is no registry dependency on a published module version.
 
 ## Prepare a candidate
 
@@ -64,7 +64,7 @@ For Nix formatting, replace the old formatter entry with `"alejandra"` in `forma
 
 Review `srcs` before running the writer. [Prettier](rules/format/README.md#prettier) now selects more file types, including `.clang-format`, `.clang-tidy`, `.clangd` and `.prettierrc`. Exclude symlinks from `srcs`; you can still pass a style file separately as `clang_config`.
 
-Both C++ formatters now default to the [Aobus style](rules/format/README.md#choose-tools-and-styles). To keep LLVM formatting, put `BasedOnStyle: LLVM` in a style file and pass its label as `clang_config` to `format` or `config` to `clang_format`.
+Both C++ formatters now default to the [Aobus style](rules/format/README.md#choose-tools-and-styles). To keep LLVM formatting, put `BasedOnStyle: LLVM` in a style file and pass its label as `clang_config` to `format` or `config` to `clang_format`. Existing explicit clang-tidy configurations still replace the [built-in profiles](rules/analysis/README.md#build-native-reports). If you pass `config`, remove any `profile` argument, including `profile = "auto"`.
 
 For older snapshots, also check these inputs:
 

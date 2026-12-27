@@ -1,5 +1,6 @@
 #include <clang-tidy/ClangTidyCheck.h>
 #include <clang-tidy/ClangTidyModule.h>
+#include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <clang/ASTMatchers/ASTMatchers.h>
 #include <clang/Basic/Version.h>
 #include <llvm/Config/llvm-config.h>
@@ -40,5 +41,5 @@ namespace
     }
   };
 
-  clang::tidy::ClangTidyModuleRegistry::Add<ProbeModule> const registration{"consumer", "Consumer probe"};
+  clang::tidy::ClangTidyModuleRegistry::Add<ProbeModule> const kRegistration{"consumer", "Consumer probe"};
 } // namespace

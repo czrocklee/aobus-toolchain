@@ -3,19 +3,20 @@
 #include <api/detail.h>
 #include <number.h>
 
-#include <cstdlib>
 #include <vector>
 
 static_assert(__cplusplus > 202302L);
-static_assert(LOCAL_VALUE == expected);
+static_assert(LOCAL_VALUE == kExpected);
 
-int probeInput()
+namespace
 {
-  return std::vector<int>{LOCAL_VALUE}.front();
-}
+  int probeInput()
+  {
+    return std::vector<int>{LOCAL_VALUE}.front();
+  }
+} // namespace
 
 int answer()
 {
-  int* p = 0;
-  return p ? 0 : probeInput() + adjustment + offset + number + SDK_BONUS;
+  return probeInput() + kAdjustment + kOffset + number + SDK_BONUS;
 }

@@ -1,6 +1,9 @@
 exports_files(["defs.bzl"])
 
 exports_files(
-    ["database.py.in"],
+    [
+        "database.py.in",
+        "strict.yaml",
+    ],
     visibility = ["//visibility:private"],
 )

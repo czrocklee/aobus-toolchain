@@ -72,6 +72,241 @@ def check_stdlibs(root, bazel):
     print("Passed: Nix wrapper standard library fallback.", flush=True)
 
 
+def check_included_headers(root, bazel):
+    dep = root.parent / "dep"
+    dep.mkdir()
+    (dep / "MODULE.bazel").write_text(
+        'module(name = "dep")\nbazel_dep(name = "rules_cc", version = "0.2.27")\n'
+    )
+    (dep / "tree.bzl").write_text("""\
+def _impl(ctx):
+    tree = ctx.actions.declare_directory("include/local")
+    forward = ctx.actions.declare_file("public/tree.h")
+    ctx.actions.write(forward, '#include "../include/./local/sub/nested/../../sub/nested/.tree.h"')
+    ctx.actions.run_shell(
+        outputs = [tree],
+        arguments = [tree.path],
+        command = "mkdir -p $1/sub/nested; echo 'inline int tree_value() { return 44; }' >$1/sub/nested/.tree.h",
+    )
+    return [DefaultInfo(files = depset([tree, forward]))]
+
+header_tree = rule(implementation = _impl)
+""")
+    (dep / "BUILD.bazel").write_text("""\
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":tree.bzl", "header_tree")
+exports_files(["dep.h", "sub/forward.h"])
+header_tree(name = "tree")
+genrule(
+    name = "generate",
+    outs = ["generated.h"],
+    cmd = "echo 'inline int generated_value() { return 43; }' >$@",
+    visibility = ["//visibility:public"],
+)
+cc_library(name = "dep", hdrs = ["dep.h", ":generate", ":tree"], visibility = ["//visibility:public"])
+""")
+    with (root / "MODULE.bazel").open("a") as module:
+        module.write(
+            'bazel_dep(name = "dep")\n'
+            'local_path_override(module_name = "dep", path = "../dep")\n'
+        )
+    with (root / "BUILD.bazel").open("a") as build:
+        build.write("""
+genrule(
+    name = "local",
+    srcs = ["src/external/dep.h"],
+    outs = ["bin/local.h", "external/project/local.h", "external/dep+/local.h"],
+    cmd = "for out in $(OUTS); do cp $< $$out; done",
+)
+cc_library(
+    name = "forwarded",
+    hdrs = ["@dep//:dep.h", "@dep//:generate", "@dep//:sub/forward.h", "src/external/dep.h"],
+    include_prefix = "vendor+",
+)
+cc_library(
+    name = "includes",
+    srcs = ["includes.cpp", ":local"],
+    implementation_deps = ["@dep", ":forwarded"],
+)
+clang_tidy(name = "strict_includes", targets = [":includes"], profile = "strict")
+clang_tidy(name = "relaxed_includes", targets = [":includes"], profile = "relaxed")
+clang_tidy(
+    name = "custom_includes",
+    targets = [":includes"],
+    config = "includes.yaml",
+    extra_checks = ["readability-magic-numbers"],
+)
+clang_tidy(
+    name = "local_header",
+    profile = "auto",
+    targets = [":includes"],
+    headers = {"external/project/local.h": "includes.cpp"},
+)
+""")
+    (dep / "dep.h").write_text(
+        "inline int dep_value() { return 42; }\ninline int *pointer() { return 0; }\n"
+    )
+    (dep / "sub").mkdir()
+    (dep / "sub/forward.h").write_text(
+        '#include "../dep.h"\n#include "../generated.h"\n#include <string_view>\n'
+        'static_assert(std::string_view(__FILE__).find("vendor+/") != std::string_view::npos);\n'
+    )
+    local = root / "src/external/dep.h"
+    local.parent.mkdir(parents=True)
+    shutil.copy(dep / "dep.h", local)
+    source = root / "includes.cpp"
+    (root / "includes.yaml").write_text(
+        "Checks: '-*,modernize-use-nullptr'\nHeaderFilterRegex: '.*'\n"
+    )
+    strict, relaxed = "//:strict_includes", "//:relaxed_includes"
+    sibling = "--experimental_sibling_repository_layout"
+    for flags in [(), (sibling,)]:
+        for prefix in ["", "vendor+/"]:
+            source.write_text(
+                f'#if __has_include("{prefix}missing/../generated.h")\n#error unexpected header\n#endif\n'
+                f'#include "{prefix}dep.h"\n#include "{prefix}generated.h"\n'
+                "int main() { return dep_value() + generated_value(); }\n"
+            )
+            bazel("build", *flags, "//:includes", strict, relaxed, "//:custom_includes")
+            # Extra checks must extend the YAML selection, not replace it.
+            (report,) = (root / "bazel-bin/custom_includes").rglob("*.log")
+            text = report.read_text()
+            assert f"{prefix}dep.h:" in text and f"{prefix}generated.h:" in text, text
+            assert text.count("[modernize-use-nullptr]") == 1, text
+            assert text.count("[readability-magic-numbers]") == 2, text
+
+        # Filtering must not make a missing directory traversable through `..`.
+        missing = "include/local/missing/../sub/nested/.tree.h"
+        source.write_text(
+            f'#if __has_include("{missing}")\n#error unexpected header\n#endif\n'
+            '#include "vendor+/sub/forward.h"\n'
+            '#include "public/tree.h"\n'
+            "int main() { return dep_value() + generated_value() + tree_value(); }\n"
+        )
+        bazel("build", *flags, "//:includes", strict, relaxed)
+        bazel("build", *flags, "//:local_header", error="external/project/local.h:1:")
+        source.write_text(f'#include "{missing}"\n')
+        for target in ("//:includes", strict, relaxed):
+            bazel("build", *flags, target, error=f"'{missing}' file not found")
+        headers = [
+            "src/external/dep.h",
+            "vendor+/src/external/dep.h",
+            "bin/local.h",
+            "external/project/local.h",
+            "external/dep+/local.h",
+        ]
+        if not flags:
+            # Only the default layout puts the external tree in the local output root.
+            headers.extend(
+                [
+                    "external/dep+/include/local/../../local.h",
+                    "include/local/../../../project/local.h",
+                ]
+            )
+        for header in headers:
+            source.write_text(
+                f'#include "{header}"\nint main() {{ return dep_value(); }}\n'
+            )
+            for target, check in [
+                (strict, "readability-magic-numbers"),
+                (relaxed, "readability-identifier-naming"),
+            ]:
+                bazel("build", *flags, target, error=f"[{check},-warnings-as-errors]")
+
+    source.write_text('#include "vendor+/dep.h"\n')
+    (dep / "dep.h").write_text("#error broken dependency\n")
+    bazel("build", sibling, strict, error="error: broken dependency")
+    print("Passed: included external and project headers.", flush=True)
+
+
+def check_profiles(root, bazel, log):
+    production = root / "policy.cpp"
+    sample = root / "test/sample.cpp"
+    helper = root / "frontend/ui/testing/sample.h"
+    strict_headers = [
+        root / "public.h",
+        root / "test/lint/fixture/sample.h",
+        root / "core/audio/src/test/deep.h",
+    ]
+    for path in [helper, *strict_headers]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    for name in ("errno.h", "errnoXh"):
+        (root / "test" / name).write_text("#pragma once\n")
+    clean = "int main() { return 0; }\n"
+    magic = "int main() { return 42; }\n"
+    production.write_text(clean)
+    sample.write_text(magic)
+    helper.write_text("inline int sample() { return 42; }\n")
+
+    # The same target mixes profiles; headers need not share their owner's policy.
+    bazel("build", "//:auto_policy", f"--execution_log_json_file={log}")
+    jobs = [action["mnemonic"] for action in actions(log)]
+    assert jobs.count("AobusClangTidyConfig") == 2, jobs
+    assert jobs.count("AobusClangTidy") == 3 + len(strict_headers), jobs
+    diagnostic = "[readability-magic-numbers,-warnings-as-errors]"
+    bazel("test", "//:strict_policy", error=diagnostic)
+    for header in strict_headers:
+        header.write_text(helper.read_text())
+        bazel("build", "//:auto_policy", error=diagnostic)
+        header.write_text("")
+
+    sample.write_text("int main() { int const values[] = {1, 2}; return values[0]; }\n")
+    bazel("build", "//:auto_policy")
+    bazel(
+        "test",
+        "//:strict_policy",
+        error="[cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays,-warnings-as-errors]",
+    )
+    bazel(
+        "build",
+        "//:relaxed_policy",
+        error="[modernize-avoid-c-arrays,-warnings-as-errors]",
+    )
+    sample.write_text(magic)
+    production.write_text(
+        '#include "test/errno.h"\n#define DEBUG_TRACE(x) ((x) + 1)\n' + clean
+    )
+    bazel("build", "//:auto_policy")
+    replace(production, "errno.h", "errnoXh")
+    bazel("build", "//:auto_policy", error="[misc-include-cleaner,-warnings-as-errors]")
+    production.write_text("#define DEBUGTRACE(x) ((x) + 1)\n" + clean)
+    bazel(
+        "build",
+        "//:auto_policy",
+        error="[cppcoreguidelines-macro-usage,-warnings-as-errors]",
+    )
+    production.write_text(magic)
+    bazel("build", "//:auto_policy", error=diagnostic)
+    bazel("build", "//:relaxed_policy")
+    # Explicit checks can re-enable a rule disabled by the relaxed profile.
+    production.write_text("int main() { bool const x = true; return x ? 0 : 1; }\n")
+    bazel(
+        "build",
+        "//:relaxed_policy",
+        error="[readability-identifier-length,-warnings-as-errors]",
+    )
+    production.write_text("int probeInput();\n")
+    bazel("build", "//:relaxed_policy", error="[consumer-probe,-warnings-as-errors]")
+    sample.write_text("struct bad_name {};\n")
+    production.write_text(clean)
+    bazel(
+        "build",
+        "//:auto_policy",
+        error="[readability-identifier-naming,-warnings-as-errors]",
+    )
+    for target in ("//:conflicting_policy", "//:conflicting_auto"):
+        bazel(
+            "build",
+            target,
+            error="Choose either a built-in profile or a custom config",
+        )
+    print(
+        "Passed: per-file and explicit clang-tidy profiles and plugin checks.",
+        flush=True,
+    )
+
+
 def exercise(work):
     manifest = work / "sdk.json"
     tools = work / "tools"
@@ -89,14 +324,19 @@ def exercise(work):
         *Path("test/analysis").glob("*.h"),
         Path("test/analysis/checks.yaml"),
         Path("test/analysis/variant.bzl"),
-        Path("test/format/driver.bzl"),
         Path("test/consumer/Probe.cpp"),
     ]:
         shutil.copy(path, root)
+    (root / "test/format").mkdir(parents=True)
+    shutil.copy("test/format/driver.bzl", root / "test/format")
     script = root / "check.py"
     script.write_text("answer = 7\n")
     (root / "shell-tool").symlink_to(shutil.which("clang-tidy"))
     (root / "builtin.yaml").write_text("Checks: '-*,modernize-use-nullptr'\n")
+    # Keep intentional diagnostics in the isolated consumer, not the checkout.
+    for name in ("core.cpp", "stdlib.cpp"):
+        with (root / name).open("a") as source:
+            source.write("\nint *ptr = 0;\n")
     include = work / "include"
     include.mkdir()
     (include / "number.h").write_text("constexpr int number = 0;\n")
@@ -321,6 +561,7 @@ def exercise(work):
     )
     build("cold application", 7, ["app", "core"])
     build("warm", 7)
+    check_profiles(root, bazel, log)
     if "ALT_LLVM_CONFIG" in os.environ:
         llvm_config = os.environ["ALT_LLVM_CONFIG"]
         alternate = subprocess.check_output(
@@ -344,11 +585,11 @@ def exercise(work):
     build("restore fastbuild", 7)
     replace(root / "app.cpp", "answer()", "answer() + 1")
     build("caller source", 8, ["app"], ["app.cpp"])
-    replace(root / "core.h", "adjustment = 0", "adjustment = 1")
+    replace(root / "core.h", "kAdjustment = 0", "kAdjustment = 1")
     build("public header", 9, ["app", "core"], all_files)
-    replace(root / "input.h", "offset = 0", "offset = 1")
+    replace(root / "input.h", "kOffset = 0", "kOffset = 1")
     build("private generated header", 10, ["core"], core)
-    replace(root / "unused.h", "unused = 1", "unused = 2")
+    replace(root / "unused.h", "kUnused = 1", "kUnused = 2")
     build("unread declared header", 10, [], core)
     replace(include / "number.h", "number = 0", "number = 1")
     build("SDK header", 11, ["core"], core)
@@ -377,6 +618,7 @@ def exercise(work):
     bazel("build", "//:lint", error="unknown-rule")
     bazel("test", "//:verify", error="unknown-rule")
     print("Passed: warnings as errors and unknown checks fail the suite build.")
+    check_included_headers(root, bazel)
 
 
 if __name__ == "__main__":

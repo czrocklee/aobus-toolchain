@@ -1,4 +1,4 @@
 #pragma once
 
-constexpr int adjustment = 0;
+constexpr int kAdjustment = 0;
 int answer();

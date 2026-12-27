@@ -2,7 +2,7 @@
 
 `aobus_toolchain` is a [Bazel module](MODULE.bazel) for native C++ projects. Its [rules](rules/) let you import installed Linux packages, select C++26 per target, build clang-tidy plugins, export compile commands and run formatting, lint and coverage checks. The optional [Nix helper](nix/README.md) separates dependency downloads from sandboxed builds.
 
-The rules do not install or register a compiler, supply checks or require a product checkout. Aobus, aobus-tidy and Nest each choose their own dependencies, compiler, tests and release schedule.
+The C++ rules bundle the [Aobus formatting style](rules/format/README.md#choose-tools-and-styles) and [strict and relaxed clang-tidy profiles](rules/analysis/README.md#build-native-reports). They do not install or register a compiler, ship a clang-tidy plugin or require a product checkout. Aobus, aobus-tidy and Nest each choose their own dependencies, compiler, tests and release schedule.
 
 ## Try the rules
 

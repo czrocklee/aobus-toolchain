@@ -94,6 +94,10 @@ def _repair(text, old, new, count = 1):
     return text.replace(old, new)
 
 def _headers(ctx, include):
+    # MSVC resolves /FI like a quoted include. Use the SDK's existing search
+    # path so external hosts don't pick up headers from the consumer's root.
+    ctx.symlink(Label("//rules/llvm:windows_abi.h"), "include/aobus_toolchain/windows_abi.h")
+
     # Quoted includes must see the same repaired files as angle includes. Link
     # sibling directories, but never write through a junction into the SDK.
     for name in ["llvm", "llvm-c", "clang-c", "clang-tidy"]:

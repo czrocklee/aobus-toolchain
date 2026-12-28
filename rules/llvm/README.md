@@ -2,7 +2,7 @@
 
 After [adding the rules module](../../README.md#try-the-rules), declare only the SDKs your module uses: [Linux and macOS](#linux-and-macos-plugins), [Windows](#windows-x64-static-host) or [both](../../test/consumer/MODULE.bazel). These are local SDK imports, not compiler toolchains. You do not need `register_toolchains()`. An ordinary C++ project needs neither declaration, even for `bazel fetch --configure`.
 
-Use the repository names shown below in the module that declares the checker. Set `dev_dependency = True` for checks used only by that module as a root. Omit it for a plugin that downstream consumers build. A configure fetch checks each enabled SDK on its supported hosts. Both checker targets are `manual`: recursive builds skip them, but `bazel query 'deps(//...)'` still follows their SDK dependencies and can fail on an unsupported host.
+Use the repository names shown below in the module that declares the checker. Bazel ignores SDK declarations marked `dev_dependency = True` when that module is a dependency. Omit the flag for a plugin or host that downstream consumers build. A configure fetch checks each enabled SDK on its supported hosts. Both checker targets are `manual`: recursive builds skip them, but `bazel query 'deps(//...)'` still follows their SDK dependencies and can fail on an unsupported host.
 
 Pass the checker sources and one registration unit directly in `srcs`. Use `deps` for header-only dependencies.
 
@@ -77,7 +77,9 @@ For self-lint on Linux, use [native clang-tidy reports](../analysis/README.md#bu
 
 ## Windows x64 static host
 
-The official Windows `clang-tidy.exe` does not export the symbols a plugin needs. Link your checks and the upstream clang-tidy driver into one executable instead. In `MODULE.bazel`:
+The official Windows `clang-tidy.exe` does not export the symbols a plugin needs. Link your checks and the upstream clang-tidy driver into one executable instead.
+
+In `MODULE.bazel`, omit `dev_dependency = True` from this example if other modules build your host:
 
 ```starlark
 windows_llvm_sdk = use_repo_rule("@aobus_toolchain//rules/llvm:repositories.bzl", "windows_llvm_sdk")

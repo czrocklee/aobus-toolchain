@@ -121,6 +121,7 @@ cat >internal/BUILD.bazel <<'EOF'
 load("@aobus_toolchain//rules/private:source_tools.bzl", "single_file")
 load("@aobus_toolchain//rules/analysis:compiles.bzl", "compile_targets")
 load("@aobus_toolchain//rules/analysis:includes.bzl", "stdlib_includes")
+load("@aobus_toolchain//rules/analysis:options.bzl", "clang_tidy_options")
 load("@aobus_toolchain//rules/testing:coverage.bzl", "lcov_merger")
 load("@aobus_toolchain//rules/llvm:sdk.bzl", "llvm_sdk")
 load("@aobus_toolchain//rules/llvm:windows.bzl", "windows_llvm_sdk")
@@ -128,6 +129,7 @@ EOF
 expect_failure 'source_tools.bzl is not visible for loading' bzl query --check_bzl_visibility //internal:all
 require_error 'compiles.bzl is not visible for loading'
 require_error 'includes.bzl is not visible for loading'
+require_error 'options.bzl is not visible for loading'
 require_error 'coverage.bzl is not visible for loading'
 require_error 'sdk.bzl is not visible for loading'
 require_error 'windows.bzl is not visible for loading'

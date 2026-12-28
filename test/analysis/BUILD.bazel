@@ -1,4 +1,4 @@
-load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy", "clang_tidy_test", "compile_commands")
+load("@aobus_toolchain//rules/analysis:defs.bzl", "DEFAULT_CHECK_OPTIONS", "clang_tidy", "clang_tidy_options", "clang_tidy_test", "compile_commands")
 load("@aobus_toolchain//rules/analysis:fixtures.bzl", "clang_tidy_driver_test")
 load("@aobus_toolchain//rules/lint:defs.bzl", "lint")
 load("@aobus_toolchain//rules/linux:profiles.bzl", "linux_profile", "profiled")
@@ -71,6 +71,8 @@ STDLIB_TARGETS = [
 
 # Recursive checkout builds must work without the fixture SDK or Clang flags.
 CHECKOUT_TAGS = ["manual"] if package_name() else []
+
+METHODS = "readability-identifier-naming.MethodIgnoredRegexp"
 
 _ = not repo_name() and [
     profiled(
@@ -306,6 +308,62 @@ echo "int *other = $$p;" >$(@D)/second.h""",
         ],
         plugin = ":libProbe.so",
         profile = "relaxed",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy_options(
+        name = "policy_options",
+        check_options = {
+            "cppcoreguidelines-macro-usage.AllowedRegexp": "^TRACE_.*$",
+            METHODS: "",
+            "readability-magic-numbers.IgnoredIntegerValues": None,
+        },
+        checks = [
+            "-readability-*",
+            "readability-magic-numbers",
+        ],
+        warnings_as_errors = "readability-magic-numbers",
+    ),
+    clang_tidy_test(
+        name = "custom_policy",
+        size = "small",
+        extra_checks = ["readability-identifier-length"],
+        options = ":policy_options",
+        tags = ["manual"],
+        targets = [":policy_samples"],
+    ),
+    clang_tidy_options(
+        name = "report_options",
+        check_options = {
+            METHODS: DEFAULT_CHECK_OPTIONS[METHODS] + "|^OnPaint$",
+        },
+        warnings_as_errors = "",
+    ),
+    clang_tidy_test(
+        name = "report_only",
+        size = "small",
+        options = ":report_options",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "options_as_config",
+        config = ":policy_options",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "options_as_config_with_profile",
+        config = ":policy_options",
+        profile = "strict",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "raw_options",
+        options = "builtin.yaml",
+        targets = [":policy_samples"],
+    ),
+    clang_tidy(
+        name = "conflicting_options",
+        config = "builtin.yaml",
+        options = ":policy_options",
         targets = [":policy_samples"],
     ),
     clang_tidy(

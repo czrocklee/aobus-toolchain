@@ -18,7 +18,7 @@
 
 Publish `@aobus_tidy//:plugin` as a manual target built with `clang_tidy_plugin`. The plugin needs `aobus_toolchain` as a regular module dependency so it also builds from a consumer. Keep the existing `:module`, `:sources` and `:headers` usable without the LLVM SDK. Do not make the toolchain depend on aobus-tidy.
 
-Consumers pin the two modules independently. Use `plugin = "@aobus_tidy//:plugin"` to load the plugin and `extra_checks = ["aobus-*"]` to enable its checks. Test both pins in a consumer with a known diagnostic. Review overlaps with LLVM checks before enabling the full family. Keep those choices in the consumer, not a plugin-specific toolchain flag.
+Consumers pin the two modules independently. Use `plugin = "@aobus_tidy//:plugin"` to load the plugin. Use `options = "@aobus_tidy//:options"` for the shared selection or `extra_checks` to enable individual checks. For project-specific overrides, call `aobus_options` from `@aobus_tidy//:options.bzl` and pass the resulting target via `options`. Test both pins in a consumer with a known diagnostic. Keep plugin-specific decisions about overlapping LLVM checks in the plugin's opt-in options or the consumer, not in the toolchain.
 
 Migrate the project's fixtures, self-lint and source packaging to Bazel. Compare registration, option defaults and per-case diagnostics against the same revision built with CMake. Check header independence without a forced precompiled header. Replace the CMake consumer example and document the interface change before retiring CMake.
 

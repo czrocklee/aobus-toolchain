@@ -3,6 +3,10 @@
 load("//rules/private:source_tools.bzl", "single_file")
 load(":compiles.bzl", "compile_targets", "compile_units")
 load(":includes.bzl", "stdlib_includes")
+load(":options.bzl", "ClangTidyOptionsInfo", _DEFAULT_CHECK_OPTIONS = "DEFAULT_CHECK_OPTIONS", _clang_tidy_options = "clang_tidy_options")
+
+DEFAULT_CHECK_OPTIONS = _DEFAULT_CHECK_OPTIONS
+clang_tidy_options = _clang_tidy_options
 
 def _clang_args(unit, *, tidy):
     if unit.compiler != "clang":
@@ -228,7 +232,7 @@ def _header_policy(ctx, unit):
     return struct(options = ["@" + params.path], inputs = [params])
 
 def _tidy_command(ctx, profile):
-    config = ctx.file.config or ctx.file._strict
+    config = ctx.file.config or (ctx.attr.options or ctx.attr._strict)[ClangTidyOptionsInfo].config
     runner = ctx.attr.host[DefaultInfo].files_to_run
     host = runner.executable or single_file(ctx.attr.host)
     tools = [runner if runner.executable else host]
@@ -238,7 +242,7 @@ def _tidy_command(ctx, profile):
         options.append("--load=./" + ctx.file.plugin.path)
     checks = (_RELAXED if profile == "relaxed" else []) + ctx.attr.extra_checks
     if checks:
-        # clang-tidy uses only the last --checks flag, appended to the YAML checks.
+        # clang-tidy appends only the last --checks flag to the configured checks.
         options.append("--checks=" + ",".join(checks))
 
     verified = ctx.actions.declare_file(ctx.label.name + "." + profile + ".verified")
@@ -344,6 +348,10 @@ def _header_owners(ctx, units):
     return owners
 
 def _tidy_reports(ctx):
+    if ctx.attr.config and ClangTidyOptionsInfo in ctx.attr.config:
+        fail("Pass clang_tidy_options targets via options, not config")
+    if ctx.file.config and ctx.attr.options:
+        fail("Cannot combine config and options")
     if ctx.file.config and ctx.attr.profile:
         fail("Choose either a built-in profile or a custom config")
     units = compile_units(ctx)
@@ -390,11 +398,12 @@ _TIDY_ATTRS = {
     "extra_checks": attr.string_list(),
     "headers": attr.label_keyed_string_dict(allow_files = True),
     "host": attr.label(mandatory = True, cfg = "exec", allow_files = True),
+    "options": attr.label(providers = [ClangTidyOptionsInfo]),
     "plugin": attr.label(cfg = "exec", allow_single_file = True),
     "profile": attr.string(values = ["auto", "strict", "relaxed"]),
     "sibling_headers": attr.label_list(allow_files = True),
     "targets": compile_targets(),
-    "_strict": attr.label(default = "//rules/analysis:strict.yaml", allow_single_file = True),
+    "_strict": attr.label(default = "//rules/analysis:options", providers = [ClangTidyOptionsInfo]),
 }
 
 _clang_tidy = rule(implementation = _tidy_impl, attrs = _TIDY_ATTRS)
@@ -426,7 +435,8 @@ def clang_tidy(name, targets, config = None, **kwargs):
         name: Report target name.
         targets: Root C++ targets to analyze.
         config: Optional configuration file instead of the built-in Aobus policies.
-        **kwargs: Optional profile (auto, strict, relaxed), extra_checks, plugin, host, headers, sibling_headers or common rule attributes.
+        **kwargs: Optional options target, profile (auto, strict, relaxed), extra_checks,
+            plugin, host, headers, sibling_headers or common rule attributes.
     """
     _clang_tidy(
         name = name,

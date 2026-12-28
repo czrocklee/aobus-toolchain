@@ -42,9 +42,9 @@ The database is local to this output base. Regenerate it after compiler, profile
 
 For the default `@local_llvm_sdk//:clang-tidy` host, [enable the Linux LLVM 23 SDK](../llvm/README.md#linux-and-macos-plugins) in your `MODULE.bazel`. To use only built-in checks without that SDK, set `host` to a standalone clang-tidy file or an executable target. Both configuration verification and analysis receive the target's runfiles.
 
-Omit `config` to use the Aobus profiles for clang-tidy 23. Both treat warnings as errors. No plugin or configuration file in your checkout is required.
+By default, clang-tidy 23 uses the toolchain's LLVM checks and treats warnings as errors. No plugin or configuration file in your checkout is required.
 
-Both profiles check included project headers, including generated headers. They suppress lint diagnostics from external Bazel repositories, even when a local `cc_library` forwards those headers with `include_prefix`. Compiler errors still fail the build.
+The built-in `strict` and `relaxed` profiles check included project headers, including generated headers. They suppress lint diagnostics from external Bazel repositories, even when a local `cc_library` forwards those headers with `include_prefix`. Compiler errors still fail the build.
 
 - Clang treats headers found through `-isystem` as system headers, even in your project. You can [check those headers independently](#check-headers-independently).
 - When project and external headers share an include tree, the profiles filter diagnostics without rewriting paths. Clang resolves `#include` and `__has_include` as usual, and `__FILE__` retains the virtual include prefix.
@@ -60,18 +60,52 @@ clang_tidy(
 
 `profile = "auto"` (the default) chooses by workspace-relative path for each source and each separately checked header, even when the owner or dependency uses a different profile:
 
-- `strict` uses the [Aobus baseline](strict.yaml), including naming, correctness, modernization, portability and performance checks.
+- `strict` uses the [baseline](options.bzl), including naming, correctness, modernization, portability and performance checks.
 - `relaxed` keeps that baseline but [disables selected checks](defs.bzl) for tests, including magic numbers, identifier length, cognitive complexity and both names of the C-style array check. It applies to `test/` and `testing/` at the root or directly under `core/<component>/`, `app/<component>/` or `frontend/<component>/`.
 
 All other paths are strict, including explicitly selected `test/lint/fixture/` cases and paths such as `core/audio/src/test/`. No selected files are skipped. Set `profile = "strict"` or `profile = "relaxed"` to force one policy across the entire selection.
 
-Use `extra_checks` to append ordered clang-tidy globs after the profile or custom configuration, for example `extra_checks = ["clang-analyzer-core.*", "-modernize-use-nullptr"]`. For Aobus plugin checks, supply both `plugin = ":libAobusTidy.so"` and `extra_checks = ["aobus-*"]`. The plugin builds in the execution configuration. Loading a plugin alone does not select its checks. The profiles do not set plugin-specific source roots or path options.
+### Share check options
 
-To replace the profiles and failure policy, pass `config = ":checks.yaml"` with a self-contained file. Do not set `profile` alongside `config`, even to `"auto"`. For example, this configuration reports null pointer conversions without promoting them to errors:
+The default target is `@aobus_toolchain//rules/analysis:options`. Use `clang_tidy_options` to extend the LLVM baseline without losing per-file profiles or external header filtering. Pass the target via `options`, not `config`, to `clang_tidy` or `clang_tidy_test`:
+
+```starlark
+load("@aobus_toolchain//rules/analysis:defs.bzl", "DEFAULT_CHECK_OPTIONS", "clang_tidy_options", "clang_tidy_test")
+
+METHODS = "readability-identifier-naming.MethodIgnoredRegexp"
+
+clang_tidy_options(
+    name = "project_options",
+    checks = ["clang-analyzer-core.*"],
+    check_options = {
+        METHODS: DEFAULT_CHECK_OPTIONS[METHODS] + "|^OnPaint$",
+        "readability-function-cognitive-complexity.Threshold": "25",
+        "readability-magic-numbers.IgnoredIntegerValues": None,
+    },
+)
+
+clang_tidy_test(
+    name = "lint",
+    options = ":project_options",
+    targets = [":app"],
+)
+```
+
+`check_options` replaces individual strings. To extend a value, read it from `DEFAULT_CHECK_OPTIONS`, as above to allow `OnPaint` alongside the baseline method names. `None` removes an inherited key so LLVM uses its own default. An empty string sets the value explicitly.
+
+Use `warnings_as_errors = ""` to report warnings without failing the build, or pass a comma-separated list of globs to promote only selected checks. `bazel build //:project_options` writes `bazel-bin/project_options.json` without an LLVM SDK. This file contains the strict selection, before per-file adjustments.
+
+Check globs apply in order: the LLVM baseline, `checks` from `options`, the relaxed exclusions where applicable, then `extra_checks` on the analysis target. For example, `extra_checks = ["readability-magic-numbers"]` re-enables that check even for tests. Loading `plugin` builds it in the execution configuration but does not select its checks. Enable them through `options` or `extra_checks`, and supply any project-specific paths yourself.
+
+### Replace the baseline
+
+For a self-contained configuration file, pass `config = ":checks.yaml"` instead of `options` and `profile`. Even `profile = "auto"` is incompatible with `config`. The file controls header filtering and warning promotion; `extra_checks` still applies last. For example, this configuration reports null pointer conversions without promoting them to errors:
 
 ```yaml
 Checks: "-*,modernize-use-nullptr"
 ```
+
+### Inspect reports
 
 Build the reports, then list the current target's outputs with the same configuration. Scanning `bazel-bin` can pick up old logs after sources are renamed or removed.
 

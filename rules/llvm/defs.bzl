@@ -39,14 +39,12 @@ def clang_tidy_host(name, srcs, deps = None, visibility = None):
         deps: Header-only checker dependencies.
         visibility: Bazel visibility for the executable.
     """
-    guard = Label("//rules/llvm:windows_abi.h")
     cxx_mode(
         cc_binary,
         name = name,
         srcs = srcs + [Label("//rules/llvm:ClangTidyMain.cpp")],
-        additional_compiler_inputs = [guard],
         cxxopts = [
-            "/FI$(execpath %s)" % guard,
+            "/FIaobus_toolchain/windows_abi.h",
             "/bigobj",
             "/utf-8",
             "/EHs-c-",

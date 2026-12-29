@@ -118,59 +118,171 @@ def check_migration(root, checker):
     print("Passed: fixed both calls and left video::toMillis untouched.", flush=True)
 
 
-def add_external_host(root):
-    # The host must belong to a dependency: a root target already gets /I.
-    checker = root.parent / "checker"
-    checker.mkdir()
-    (checker / "Probe.cpp").write_text(
-        "#include <version>\n" + (root / "Probe.cpp").read_text()
+def add_external_checker(root):
+    # Build a dependency's checker with its own angle-included headers. A root
+    # host already gets /I. and would miss a broken MSVC forced include.
+    sdk = "windows_llvm_sdk" if WINDOWS else "llvm_sdk"
+    repo = "windows_llvm_sdk" if WINDOWS else "local_llvm_sdk"
+    binary = "clang_tidy_host" if WINDOWS else "clang_tidy_plugin"
+    third = root.parent / "third"
+    (third / "include").mkdir(parents=True)
+    (third / "MODULE.bazel").write_text(
+        'module(name = "third")\nbazel_dep(name = "rules_cc", version = "0.2.27")\n'
     )
-    (checker / "MODULE.bazel").write_text("""\
-module(name = "checker")
-bazel_dep(name = "aobus_toolchain")
-windows_llvm_sdk = use_repo_rule("@aobus_toolchain//rules/llvm:repositories.bzl", "windows_llvm_sdk")
-windows_llvm_sdk(name = "windows_llvm_sdk")
+    (third / "BUILD.bazel").write_text("""\
+load("@rules_cc//cc:defs.bzl", "cc_library")
+[cc_library(
+    name = name,
+    hdrs = ["include/Third.h", "include/Config.h"],
+    strip_include_prefix = "include",
+    features = features,
+    visibility = ["//visibility:public"],
+) for name, features in [("ordinary", []), ("system", ["system_include_paths"])]]
 """)
-    (checker / "BUILD.bazel").write_text("""\
-load("@aobus_toolchain//rules/llvm:defs.bzl", "clang_tidy_host")
-clang_tidy_host(name = "probe_tidy", srcs = ["Probe.cpp"], visibility = ["//visibility:public"])
+    (third / "include/Third.h").write_text("void thirdParty(int unused) {}\n")
+    checker = root.parent / "checker"
+    (checker / "include").mkdir(parents=True)
+    # The first dependency wins unless it explicitly exports system headers.
+    (third / "include/Config.h").write_text("#define SELECTED_CONFIG 41\n")
+    (checker / "include/Config.h").write_text("#define SELECTED_CONFIG 83\n")
+    (checker / "Ordinary.cpp").write_text("""\
+#include <Config.h>
+static_assert(SELECTED_CONFIG == 41);
+#ifdef THIRD_WARNING
+#include <Third.h>
+#endif
+""")
+    (checker / "Probe.cpp").write_text(
+        "#include <Config.h>\nstatic_assert(SELECTED_CONFIG == 83);\n"
+        "#include <Checker.h>\n#include <Third.h>\n" + (root / "Probe.cpp").read_text()
+    )
+    (checker / "include/Checker.h").write_text("""\
+#include <version>
+#ifdef CHECKER_WARNING
+void checkParameter(int unused) {}
+#endif
+""")
+    (checker / "MODULE.bazel").write_text(f"""\
+module(name = "checker")
+bazel_dep(name = "third")
+bazel_dep(name = "aobus_toolchain")
+bazel_dep(name = "rules_cc", version = "0.2.27")
+{sdk} = use_repo_rule("@aobus_toolchain//rules/llvm:repositories.bzl", "{sdk}")
+{sdk}(name = "{repo}")
+""")
+    (checker / "BUILD.bazel").write_text(f"""\
+load("@aobus_toolchain//rules/llvm:defs.bzl", "{binary}")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+cc_library(
+    name = "headers",
+    hdrs = ["include/Checker.h", "include/Config.h"],
+    strip_include_prefix = "include",
+)
+{binary}(
+    name = "ordinary",
+    srcs = ["Ordinary.cpp"],
+    deps = ["@third//:ordinary", ":headers"],
+    visibility = ["//visibility:public"],
+)
+{binary}(
+    name = "probe_tidy",
+    srcs = ["Probe.cpp"],
+    deps = ["@third//:system", ":headers"],
+    visibility = ["//visibility:public"],
+)
 """)
     with (root / "MODULE.bazel").open("a") as module:
         module.write(
             'bazel_dep(name = "checker")\n'
             'local_path_override(module_name = "checker", path = "../checker")\n'
+            'local_path_override(module_name = "third", path = "../third")\n'
         )
 
 
-def check_msvc(root, bazel):
-    # _MSVC_LANG cannot distinguish latest from preview or detect duplicate /std flags.
-    result = bazel(
-        "aquery",
-        "--output=jsonproto",
-        "--features=-compiler_param_file",
-        "mnemonic(CppCompile, //:app + //:native + //:probe_tidy)",
+def reject_build(bazel, diagnostic, *args):
+    bad = bazel(
+        "build",
+        *args,
+        check=False,
         stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert bad.returncode and diagnostic in bad.stdout, bad.stdout
+
+
+def query_actions(bazel, expression, *flags):
+    result = bazel(
+        "aquery", *flags, "--output=jsonproto", expression, stdout=subprocess.PIPE
     )
     graph = json.loads(result.stdout)
     targets = {t["id"]: t["label"] for t in graph["targets"]}
-    assert set(targets.values()) == {"//:app", "//:native", "//:probe_tidy"}, targets
-    for action in graph["actions"]:
-        target = targets[action["targetId"]]
+    return [(targets[a["targetId"]], a) for a in graph["actions"]]
+
+
+def compile_actions(bazel, labels, *flags):
+    expression = f"mnemonic(CppCompile, {' + '.join(labels)})"
+    actions = query_actions(bazel, expression, *flags)
+    actual = {target for target, _ in actions}
+    assert actual == set(labels), actual
+    return actions
+
+
+def check_plugin_flags(bazel, *, gcc=False):
+    flags = ["--repo_env=CC=gcc", "-c", "opt"] if gcc else []
+    labels = ["//:Probe", "//:app", "//:native"]
+    for target, action in compile_actions(bazel, labels, *flags):
+        args = action["arguments"]
+        strict = target == "//:Probe" and not gcc
+        assert ("-Werror" in args) == strict, args
+        assert ("-Wno-error=unused-command-line-argument" in args) == strict, args
+        mapped = strict and not MACOS
+        mappings = [a for a in args if a.startswith("--warning-suppression-mappings=")]
+        assert len(mappings) == int(mapped), args
+        assert ("-Rpass-analysis=^$" in args) == mapped, args
+
+
+def check_msvc_flags(bazel):
+    # Inspect the actual host invocation. Only expand the applications' flags.
+    apps = ["//:app", "//:native"]
+    actions = compile_actions(bazel, ["//:probe_tidy"])
+    actions += compile_actions(bazel, apps, "--features=-compiler_param_file")
+    for target, action in actions:
+        args = action["arguments"]
+        assert not any(arg.startswith("@") for arg in args), (target, args)
+        # _MSVC_LANG cannot distinguish latest from preview or detect duplicate /std flags.
         expected = "/std:c++20" if target == "//:app" else "/std:c++latest"
-        modes = [arg for arg in action["arguments"] if arg.startswith("/std:")]
+        modes = [arg for arg in args if arg.startswith("/std:")]
         assert modes == [expected], (target, modes)
+        if target != "//:probe_tidy":
+            assert "/WX" not in args, args
+            continue
 
+        assert {"/W4", "/WX", "/external:W0"} <= set(args), args
+        paths = [a.lower() for a in args if a.startswith("/external:I")]
+        assert any(p.endswith("windows_llvm_sdk/include") for p in paths), paths
+        env = {e["key"]: e["value"] for e in action["environmentVariables"]}
+        includes = env["INCLUDE"].replace("\\", "/").lower()
+        for family in ("/vc/tools/msvc/", "/windows kits/"):
+            if family in includes:
+                assert any(family in p for p in paths), paths
+
+
+def build_msvc(bazel, *args):
+    # /WX does not turn driver warnings about split /external:I paths into errors.
+    result = bazel(
+        "build", *args, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    print(result.stdout, end="", flush=True)
+    assert result.returncode == 0, result.returncode
+    assert "D9024" not in result.stdout and "D9027" not in result.stdout
+
+
+def check_msvc(root, bazel):
     def reject(target, option, diagnostic="incompatible MSVC ABI"):
-        bad = bazel(
-            "build",
-            rf"--per_file_copt=Probe\.cpp$@{option}",
-            target,
-            check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        assert bad.returncode and diagnostic in bad.stdout, bad.stdout
+        flag = rf"--per_file_copt=Probe\.cpp$@{option}"
+        reject_build(bazel, diagnostic, flag, target)
 
+    check_msvc_flags(bazel)
     reject("//:probe_tidy", "/GR")
     reject("//:probe_tidy", "/D_ITERATOR_DEBUG_LEVEL=1")
 
@@ -179,10 +291,166 @@ def check_msvc(root, bazel):
     shadowed = "consumer file shadowed the standard version header"
     version.write_text(f"#error {shadowed}\n")
     host = "@checker//:probe_tidy"
-    bazel("build", host)
+    ordinary = "@checker//:ordinary"
+    build_msvc(bazel, host, ordinary)
     reject(host, "/GR")
-    reject(host, "/I.", shadowed)
+    # Put the consumer directory before the toolchain's explicit /external:I paths.
+    reject_build(bazel, shadowed, "--cxxopt=/I.", host)
     version.unlink()
+
+    # A level-4 warning in the checker's own angle-included header must still
+    # fail even though Bazel places the entire module under external/.
+    reject(host, "/DCHECKER_WARNING", "C4100")
+    reject_build(bazel, "C4100", "--cxxopt=/DTHIRD_WARNING", ordinary)
+
+
+def check_plugin_warnings(root, bazel):
+    if not MACOS:
+        check_plugin_flags(bazel, gcc=True)
+    check_plugin_flags(bazel)
+    checker = "@checker//:probe_tidy"
+    ordinary = "@checker//:ordinary"
+    unused = "--cxxopt=-Wunused-parameter"
+    bazel("build", unused, checker, ordinary)
+    diagnostic = "[-Werror,-Wunused-parameter]"
+    reject_build(bazel, diagnostic, unused, "--cxxopt=-DTHIRD_WARNING", ordinary)
+    reject_build(bazel, diagnostic, unused, "--cxxopt=-DCHECKER_WARNING", checker)
+    probe = root / "Probe.cpp"
+    original = probe.read_text()
+    probe.write_text("[[deprecated]] void oldApi() {}\nvoid caller() { oldApi(); }\n")
+    reject_build(bazel, "[-Werror,-Wdeprecated-declarations]", "//:Probe")
+    if not MACOS:
+        check_plugin_replay(root, bazel)
+        check_inlined_loop(root, bazel)
+    probe.write_text(original)
+
+
+def check_plugin_commands(bazel, option, remark):
+    result = bazel(
+        "run", f"{option}={remark}", "//:plugin_commands", stdout=subprocess.PIPE
+    )
+    (entry,) = json.loads(result.stdout)
+    args = entry["arguments"]
+    assert "-Werror" in args, args
+    assert [a for a in args if a.startswith("-Rpass-analysis")] == [remark], args
+    (mapping,) = [
+        a.split("=", 1)[1]
+        for a in args
+        if a.startswith("--warning-suppression-mappings=")
+    ]
+    with (Path(entry["directory"]) / mapping).open(newline="") as stream:
+        text = stream.read()
+    roots = [
+        a
+        for a in args
+        if ("/include/c++/" in a or "/include/g++-v" in a)
+        and (Path(a) / "bits/stl_algo.h").is_file()
+    ]
+    assert roots, args
+    escapes = str.maketrans({c: "\\" + c for c in r"\*?[]{}"})
+    for path in roots:
+        assert f"src:{path.translate(escapes)}/bits/stl_algo{{,base}}.h" in text, text
+
+
+def check_plugin_replay(root, bazel):
+    # The database describes the actual compile. Only native clang-tidy replay
+    # should drop the rule's warning policy, not a user's explicit -Werror.
+    check_plugin_commands(bazel, "--copt", "-Rpass-analysis")
+    check_plugin_commands(bazel, "--cxxopt", "-Rpass-analysis=inline")
+    with (root / "BUILD.bazel").open("a") as build:
+        build.write("""\
+load("@aobus_toolchain//rules/analysis:defs.bzl", "clang_tidy")
+clang_tidy(name = "report", targets = [":Probe"], config = "report.yaml")
+""")
+    config = root / "report.yaml"
+    checks = "Checks: '-*,bugprone-assert-side-effect,clang-diagnostic-deprecated-declarations'\n"
+    config.write_text(checks + "WarningsAsErrors: ''\n")
+    bazel("build", "//:report")
+    (report,) = (root / "bazel-bin/report").rglob("*.log")
+    assert "[clang-diagnostic-deprecated-declarations]" in report.read_text()
+    reject_build(bazel, "Found compiler error(s)", "--cxxopt=-Werror", "//:report")
+    # Per-file options follow the rule's -Werror. The last user option wins.
+    per_file = r"--per_file_copt=Probe\.cpp$@"
+    reject_build(
+        bazel,
+        "error: 'oldApi' is deprecated",
+        per_file + "-Wno-error,-Werror",
+        "//:report",
+    )
+    bazel("build", per_file + "-Werror,-Wno-error", "//:report")
+    config.write_text(checks + "WarningsAsErrors: '*'\n")
+    reject_build(
+        bazel,
+        "[clang-diagnostic-deprecated-declarations,-warnings-as-errors]",
+        "//:report",
+    )
+
+
+def check_inlined_loop(root, bazel):
+    # Clang needs a real header, not just #line, to recover the location of
+    # an inlined loop. Use the same impossible request in every header.
+    own = "checker/include/c++/16/bits/stl_algo.h"
+    headers = [
+        own,
+        "sysroot/usr/include/c++/16/bits/stl_algobase.h",
+        "sysroot/usr/lib/gcc/target/16/include/g++-v16/bits/stl_algo.h",
+    ]
+    sources = ["Loop.cpp", *headers]
+    with (root / "BUILD.bazel").open("a") as build:
+        build.write(f'\nclang_tidy_plugin(name = "Loop", srcs = {sources!r})\n')
+    for header in headers:
+        path = root / header
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("""\
+[[gnu::always_inline]] inline void visit(int count, void (*use)(int)) {
+#pragma clang loop vectorize(enable)
+  for (int i = 0; i < count; ++i) use(i);
+}
+""")
+
+    def include(header):
+        (root / "Loop.cpp").write_text(
+            f'#include "{header}"\n'
+            "void caller(int n, void (*use)(int)) { visit(n, use); }\n"
+        )
+
+    opt = ["-c", "opt", "--cxxopt=-g0", "//:Loop"]
+    for header in headers:
+        include(header)
+        if header == own:
+            reject_build(bazel, "[-Werror,-Wpass-failed", *opt)
+        else:
+            bazel("build", *opt)
+    # Request split ThinLTO for the whole build. Only the application should
+    # use its separate backend; the plugin must still honor its mapping.
+    thin = "--features=thin_lto"
+    bazel("build", thin, "--copt=-fuse-ld=lld", *opt)
+    expression = "mnemonic(CcLtoBackendCompile, //:app + //:Loop)"
+    backends = {target for target, _ in query_actions(bazel, expression, thin)}
+    assert backends == {"//:app"}, backends
+
+    # Let rules_cc discover a literal SDK root. An unescaped [24] would
+    # suppress warnings in the adjacent checker directory instead of the SDK.
+    base = root.parent / "toolchain:linux"
+    for name in ["sdk[24]", "sdk2", "sdk{current}", "sdk=current"]:
+        path = base / name / "include/c++/16/bits/stl_algo.h"
+        path.parent.mkdir(parents=True)
+        shutil.copy(root / own, path)
+
+    def toolchain(name):
+        sdk = base / name / "include/c++/16"
+        flags = [f"-I{base}", "-isystem", str(sdk)]
+        opts = ":".join(flag.replace("%", "%%").replace(":", "%:") for flag in flags)
+        return f"--repo_env=BAZEL_CXXOPTS={opts}"
+
+    include("bits/stl_algo.h")
+    bazel("build", toolchain("sdk{current}"), *opt)
+    bazel("build", toolchain("sdk[24]"), *opt)
+    include("sdk2/include/c++/16/bits/stl_algo.h")
+    reject_build(bazel, "[-Werror,-Wpass-failed", toolchain("sdk[24]"), *opt)
+    reject_build(
+        bazel, "Clang warning mappings cannot encode", toolchain("sdk=current"), *opt
+    )
 
 
 def exercise(work, tidy, flags):
@@ -204,8 +472,7 @@ def exercise(work, tidy, flags):
             f'\nlocal_path_override(module_name = "aobus_toolchain", path = "{CHECKOUT.as_posix()}")\n'
         )
 
-    if WINDOWS:
-        add_external_host(root)
+    add_external_checker(root)
 
     def bazel(command, *args, check=True, **options):
         return subprocess.run(
@@ -227,8 +494,8 @@ def exercise(work, tidy, flags):
         version = "23.1.3"
         assert f"LLVM version {version}" in map(str.strip, banner.splitlines()), banner
         check_msvc(root, bazel)
-        bazel(
-            "build",
+        build_msvc(
+            bazel,
             "-c",
             "dbg",
             "--cxxopt=-DEXPECT_ASSERTIONS",
@@ -240,6 +507,7 @@ def exercise(work, tidy, flags):
         version = subprocess.check_output(
             ["llvm-config", "--version"], text=True
         ).strip()
+        check_plugin_warnings(root, bazel)
         bazel("build", "//:Probe")
         library = root / "bazel-bin" / ("libProbe.dylib" if MACOS else "libProbe.so")
         if MACOS:

@@ -2,6 +2,7 @@
 
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("//rules/llvm:abi.bzl", "PluginCompileInfo")
 
 visibility("private")
 
@@ -32,7 +33,7 @@ _VALUE_OPTIONS = [
     "-x",
 ]
 
-def _compile_args(argv, label):
+def _compile_args(argv, label, plugin_flags):
     source = None
     output = None
     driver_only = [0]
@@ -43,6 +44,12 @@ def _compile_args(argv, label):
         arg = argv[i]
         if arg in _VALUE_OPTIONS:
             operands.append(i + 1)
+            if arg == "-include" and i + 1 < len(argv):
+                # Only the SDK's own warning flags are compile-only. A caller's
+                # explicit -Werror must still reach clang-tidy, in its original order.
+                flags = plugin_flags.get(argv[i + 1])
+                if flags and argv[i + 2:i + 2 + len(flags)] == flags:
+                    driver_only.extend(range(i + 2, i + 2 + len(flags)))
         elif arg in ["-o", "-MF", "-MT", "-MQ"]:
             operands.append(i + 1)
             driver_only.extend([i, i + 1])
@@ -82,6 +89,11 @@ def _compiles_impl(target, ctx):
     headers = [target[CcInfo].compilation_context.headers]
     headers.extend([dep[CcInfo].compilation_context.headers for dep in dependencies if CcInfo in dep])
     closure = depset(getattr(ctx.rule.files, "additional_compiler_inputs", []), transitive = headers)
+    plugin_flags = {
+        dep[PluginCompileInfo].guard.path: dep[PluginCompileInfo].flags
+        for dep in getattr(ctx.rule.attr, "additional_compiler_inputs", [])
+        if PluginCompileInfo in dep
+    }
     toolchain = find_cc_toolchain(ctx)
     includes = tuple(toolchain.built_in_include_directories)
     units = []
@@ -96,7 +108,7 @@ def _compiles_impl(target, ctx):
         argv = action.argv
         if any([arg.startswith("@") for arg in argv]):
             fail("Unexpanded response file in CppCompile for %s" % target.label)
-        source_index, output, driver_only, operands = _compile_args(argv, target.label)
+        source_index, output, driver_only, operands = _compile_args(argv, target.label, plugin_flags)
         source_path = argv[source_index]
         if source_path.rsplit(".", 1)[-1] not in _SOURCE_EXTENSIONS:
             continue

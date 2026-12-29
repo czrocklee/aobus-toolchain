@@ -93,6 +93,11 @@ def _repair(text, old, new, count = 1):
         fail("Unexpected LLVM %s header: expected %d occurrences of %s" % (_VERSION, count, old))
     return text.replace(old, new)
 
+def _link_siblings(ctx, include, directory, *replaced):
+    for child in include.get_child(directory).readdir():
+        if child.basename not in replaced:
+            ctx.symlink(child, "include/" + directory + "/" + child.basename)
+
 def _headers(ctx, include):
     # MSVC resolves /FI like a quoted include. Use the SDK's existing search
     # path so external hosts don't pick up headers from the consumer's root.
@@ -100,25 +105,30 @@ def _headers(ctx, include):
 
     # Quoted includes must see the same repaired files as angle includes. Link
     # sibling directories, but never write through a junction into the SDK.
-    for name in ["llvm", "llvm-c", "clang-c", "clang-tidy"]:
+    for name in ["llvm-c", "clang-c", "clang-tidy"]:
         ctx.symlink(include.get_child(name), "include/" + name)
-    clang = include.get_child("clang")
-    for child in clang.readdir():
-        if child.basename != "Basic":
-            ctx.symlink(child, "include/clang/" + child.basename)
-    for child in clang.get_child("Basic").readdir():
-        path = "include/clang/Basic/" + child.basename
-        if child.basename == "Diagnostic.h":
-            # MSVC instantiates unique_ptr's deleter before DiagnosticConsumer is complete.
-            text = _repair(ctx.read(child), "takeClient() { return std::move(Owner); }", "takeClient();")
-            marker = "/// A diagnostic client that ignores all diagnostics."
-            text = _repair(text, marker, "inline std::unique_ptr<DiagnosticConsumer> DiagnosticsEngine::takeClient() { return std::move(Owner); }\n\n" + marker)
-        elif child.basename == "Module.h":
-            text = _repair(ctx.read(child), "SubModuleIndex.insert({Name, SubModules.size()})", "SubModuleIndex.insert({Name, static_cast<unsigned>(SubModules.size())})", 2)
-        else:
-            ctx.symlink(child, path)
-            continue
-        ctx.file(path, text, executable = False)
+    _link_siblings(ctx, include, "llvm", "ADT")
+    _link_siblings(ctx, include, "llvm/ADT", "bit.h")
+    _link_siblings(ctx, include, "clang", "Basic")
+    _link_siblings(ctx, include, "clang/Basic", "Diagnostic.h", "Module.h")
+
+    # /external:W0 does not cover the MSVC back end. It reports the fallback
+    # inlined into countr_zero after the bit-scan intrinsic as unreachable.
+    start = "template <typename T> [[nodiscard]] constexpr int countr_zero_constexpr(T Val) {"
+    end = "  return llvm::popcount(static_cast<std::make_unsigned_t<T>>((Val & -Val) - 1));\n}"
+    text = ctx.read(include.get_child("llvm/ADT/bit.h")).replace("\r\n", "\n")
+    text = _repair(text, start, "#pragma warning(push)\n#pragma warning(disable : 4702)\n" + start)
+    text = _repair(text, end, end + "\n#pragma warning(pop)")
+    ctx.file("include/llvm/ADT/bit.h", text, executable = False)
+
+    # MSVC instantiates unique_ptr's deleter before DiagnosticConsumer is complete.
+    text = _repair(ctx.read(include.get_child("clang/Basic/Diagnostic.h")), "takeClient() { return std::move(Owner); }", "takeClient();")
+    marker = "/// A diagnostic client that ignores all diagnostics."
+    text = _repair(text, marker, "inline std::unique_ptr<DiagnosticConsumer> DiagnosticsEngine::takeClient() { return std::move(Owner); }\n\n" + marker)
+    ctx.file("include/clang/Basic/Diagnostic.h", text, executable = False)
+
+    text = _repair(ctx.read(include.get_child("clang/Basic/Module.h")), "SubModuleIndex.insert({Name, SubModules.size()})", "SubModuleIndex.insert({Name, static_cast<unsigned>(SubModules.size())})", 2)
+    ctx.file("include/clang/Basic/Module.h", text, executable = False)
 
 def _import(ctx):
     if not ctx.os.name.startswith("windows") or ctx.os.arch not in ["amd64", "x86_64"]:

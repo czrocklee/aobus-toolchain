@@ -129,7 +129,7 @@ C:\tools\native\bazel.exe build --repo_env=WINDOWS_LLVM_SDK --repo_env=LLVM_COMP
 .\bazel-bin\dev\checks.exe --config='{}' --checks='*' --list-checks
 ```
 
-`WINDOWS_LLVM_SDK` must contain `bin/llvm-config.exe`, `include/` and `lib/`. `LLVM_COMPRESSION_LIBS` must contain `zlib.lib` and `zstd.lib`. The rule fixes two MSVC incompatibilities in private copies of `Diagnostic.h` and `Module.h`, leaving the installed headers unchanged.
+`WINDOWS_LLVM_SDK` must contain `bin/llvm-config.exe`, `include/` and `lib/`. `LLVM_COMPRESSION_LIBS` must contain `zlib.lib` and `zstd.lib`. The rule patches private copies of Clang's `Diagnostic.h` and `Module.h` for MSVC compatibility. In LLVM's `ADT/bit.h` it suppresses C4702 only for `countr_zero_constexpr`. The installed SDK and the checker's warning settings are unchanged.
 
 The host uses `/external:W0` and marks the LLVM SDK, built-in directories under `VC/Tools/MSVC` and `Windows Kits`, and dependencies' `system_includes` with `/external:I`. MSVC can search those directories before others in `INCLUDE`. Check the search order if your toolchain overrides a system header. Some optimizer warnings are not controlled by `/external:W0` and can still fail the build.
 

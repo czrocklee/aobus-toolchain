@@ -90,6 +90,7 @@ def clang_tidy_host(name, srcs, deps = None, visibility = None):
             "-dbg",
             "-fastbuild",
         ],
+        linkopts = ["/STACK:10000000"],
         linkstatic = True,
         standard = 26,
         tags = ["manual"],

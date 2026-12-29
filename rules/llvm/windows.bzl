@@ -109,7 +109,8 @@ def _headers(ctx, include):
         ctx.symlink(include.get_child(name), "include/" + name)
     _link_siblings(ctx, include, "llvm", "ADT")
     _link_siblings(ctx, include, "llvm/ADT", "bit.h")
-    _link_siblings(ctx, include, "clang", "Basic")
+    _link_siblings(ctx, include, "clang", "AST", "Basic")
+    _link_siblings(ctx, include, "clang/AST", "RecursiveASTVisitor.h")
     _link_siblings(ctx, include, "clang/Basic", "Diagnostic.h", "Module.h")
 
     # /external:W0 does not cover the MSVC back end. It reports the fallback
@@ -120,6 +121,13 @@ def _headers(ctx, include):
     text = _repair(text, start, "#pragma warning(push)\n#pragma warning(disable : 4702)\n" + start)
     text = _repair(text, end, end + "\n#pragma warning(pop)")
     ctx.file("include/llvm/ADT/bit.h", text, executable = False)
+
+    # Discard isSameMethod's fallback when the if constexpr branch returns.
+    # Otherwise MSVC reports C4702 for every matching Traverse* signature.
+    text = ctx.read(include.get_child("clang/AST/RecursiveASTVisitor.h")).replace("\r\n", "\n")
+    compare = "    return FirstMethodPtr == SecondMethodPtr;\n"
+    text = _repair(text, compare + "  return false;", compare + "  else\n    return false;")
+    ctx.file("include/clang/AST/RecursiveASTVisitor.h", text, executable = False)
 
     # MSVC instantiates unique_ptr's deleter before DiagnosticConsumer is complete.
     text = _repair(ctx.read(include.get_child("clang/Basic/Diagnostic.h")), "takeClient() { return std::move(Owner); }", "takeClient();")

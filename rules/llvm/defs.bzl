@@ -3,6 +3,7 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("//rules/cxx:defs.bzl", "cxx_mode")
 load("//rules/linux:cxx.bzl", "CXX26")
+load(":abi.bzl", "external_includes")
 
 def clang_tidy_plugin(name, srcs, deps = None, visibility = None):
     """Build a C++26 shared object that uses the host's registry.
@@ -22,6 +23,12 @@ def clang_tidy_plugin(name, srcs, deps = None, visibility = None):
         additional_compiler_inputs = [abi],
         copts = ["$(LLVM_SDK_COPTS)"],
         cxxopts = CXX26,
+        # The separate ThinLTO backend receives compile flags but not their
+        # inputs. Clang's IR backend also ignores source-level warning mappings.
+        features = select({
+            "@bazel_tools//src/conditions:linux": ["-thin_lto"],
+            "//conditions:default": [],
+        }),
         linkshared = True,
         linkstatic = True,
         tags = ["manual"],
@@ -39,11 +46,26 @@ def clang_tidy_host(name, srcs, deps = None, visibility = None):
         deps: Header-only checker dependencies.
         visibility: Bazel visibility for the executable.
     """
+    sdk = "@windows_llvm_sdk//:sdk"
+    includes = name + "_external_includes"
+    external_includes(
+        name = includes,
+        deps = deps or [],
+        windows_sdk = sdk,
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
     cxx_mode(
         cc_binary,
         name = name,
         srcs = srcs + [Label("//rules/llvm:ClangTidyMain.cpp")],
         cxxopts = [
+            "/W4",
+            "/WX",
+            # external_include_paths would also silence the checker's own
+            # headers when a downstream module builds this host.
+            "/external:W0",
+            "$(CHECKER_EXTERNAL_INCLUDES)",
             "/FIaobus_toolchain/windows_abi.h",
             "/bigobj",
             "/utf-8",
@@ -58,6 +80,9 @@ def clang_tidy_host(name, srcs, deps = None, visibility = None):
         # Upstream bundles /EHsc with the defaults and linkstamp-compile
         # implies them. Keep the SDK's release CRT local to these sources.
         features = [
+            # Bazel 9.2 uses GCC escaping in compile response files. MSVC
+            # splits /external:I paths containing spaces at the escaped space.
+            "-compiler_param_file",
             "-default_compile_flags",
             "-linkstamp-compile",
             "static_link_msvcrt",
@@ -68,6 +93,7 @@ def clang_tidy_host(name, srcs, deps = None, visibility = None):
         linkstatic = True,
         standard = 26,
         tags = ["manual"],
+        toolchains = [":" + includes],
         visibility = visibility,
-        deps = (deps or []) + ["@windows_llvm_sdk//:sdk"],
+        deps = (deps or []) + [sdk],
     )

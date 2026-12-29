@@ -208,6 +208,7 @@ def reject_build(bazel, diagnostic, *args):
         stderr=subprocess.STDOUT,
     )
     assert bad.returncode and diagnostic in bad.stdout, bad.stdout
+    return bad.stdout
 
 
 def query_actions(bazel, expression, *flags):
@@ -280,11 +281,32 @@ def build_msvc(bazel, *args):
 def check_msvc(root, bazel):
     def reject(target, option, diagnostic="incompatible MSVC ABI"):
         flag = rf"--per_file_copt=Probe\.cpp$@{option}"
-        reject_build(bazel, diagnostic, flag, target)
+        return reject_build(bazel, diagnostic, flag, target)
 
     check_msvc_flags(bazel)
     reject("//:probe_tidy", "/GR")
     reject("//:probe_tidy", "/D_ITERATOR_DEBUG_LEVEL=1")
+
+    # DenseMap::clear scans 32-bit words for nontrivial values. MSVC uses
+    # separate intrinsics for 64-bit words. Keep C4702 fatal in the checker.
+    with (root.parent / "checker/Probe.cpp").open("a") as probe:
+        probe.write("""
+#include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/bit.h>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+int scan64(std::uint64_t value) {
+    return llvm::countr_zero(value) + llvm::countl_zero(value);
+}
+void clearEntries(llvm::DenseMap<unsigned, std::string>& entries) {
+    entries.clear();
+#ifdef CHECKER_UNREACHABLE
+    return;
+    std::puts("unreachable");
+#endif
+}
+""")
 
     # Adding /I. to find the ABI guard would shadow the standard <version>.
     version = root / "version"
@@ -301,6 +323,10 @@ def check_msvc(root, bazel):
     # A level-4 warning in the checker's own angle-included header must still
     # fail even though Bazel places the entire module under external/.
     reject(host, "/DCHECKER_WARNING", "C4100")
+    output = reject(host, "/DCHECKER_UNREACHABLE", "C4702")
+    assert any(
+        "Probe.cpp(" in line and "C4702" in line for line in output.splitlines()
+    ), output
     reject_build(bazel, "C4100", "--cxxopt=/DTHIRD_WARNING", ordinary)
 
 

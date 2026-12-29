@@ -278,6 +278,17 @@ def build_msvc(bazel, *args):
     assert "D9024" not in result.stdout and "D9027" not in result.stdout
 
 
+def stack_reserve(tidy, executable):
+    headers = subprocess.check_output(
+        [tidy.with_name("llvm-readobj.exe"), "--file-headers", executable], text=True
+    )
+    for line in headers.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "SizeOfStackReserve":
+            return int(value, 0)
+    raise AssertionError(headers)
+
+
 def check_msvc(root, bazel):
     def reject(target, option, diagnostic="incompatible MSVC ABI"):
         flag = rf"--per_file_copt=Probe\.cpp$@{option}"
@@ -287,15 +298,23 @@ def check_msvc(root, bazel):
     reject("//:probe_tidy", "/GR")
     reject("//:probe_tidy", "/D_ITERATOR_DEBUG_LEVEL=1")
 
+    # PostVisitStmt instantiates isSameMethod for every statement kind.
     # DenseMap::clear scans 32-bit words for nontrivial values. MSVC uses
     # separate intrinsics for 64-bit words. Keep C4702 fatal in the checker.
     with (root.parent / "checker/Probe.cpp").open("a") as probe:
         probe.write("""
+#include <clang/AST/RecursiveASTVisitor.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/bit.h>
 #include <cstdint>
 #include <cstdio>
 #include <string>
+struct PostOrderVisitor : clang::RecursiveASTVisitor<PostOrderVisitor> {
+    bool shouldTraversePostOrder() const { return true; }
+};
+bool visit(clang::Stmt* statement) {
+    return PostOrderVisitor{}.TraverseStmt(statement);
+}
 int scan64(std::uint64_t value) {
     return llvm::countr_zero(value) + llvm::countl_zero(value);
 }
@@ -519,6 +538,8 @@ def exercise(work, tidy, flags):
     if WINDOWS:
         version = "23.1.3"
         assert f"LLVM version {version}" in map(str.strip, banner.splitlines()), banner
+        visitor = tidy.parents[1] / "include/clang/AST/RecursiveASTVisitor.h"
+        original = visitor.read_bytes()
         check_msvc(root, bazel)
         build_msvc(
             bazel,
@@ -528,7 +549,10 @@ def exercise(work, tidy, flags):
             "//:app",
             "//:probe_tidy",
         )
+        assert visitor.read_bytes() == original, f"Modified SDK header: {visitor}"
         checker = [root / "bazel-bin/probe_tidy.exe"]
+        assert stack_reserve(tidy, checker[0]) == 10_000_000
+        assert stack_reserve(tidy, root / "bazel-bin/app.exe") != 10_000_000
     else:
         version = subprocess.check_output(
             ["llvm-config", "--version"], text=True

@@ -129,10 +129,10 @@ C:\tools\native\bazel.exe build --repo_env=WINDOWS_LLVM_SDK --repo_env=LLVM_COMP
 .\bazel-bin\dev\checks.exe --config='{}' --checks='*' --list-checks
 ```
 
-`WINDOWS_LLVM_SDK` must contain `bin/llvm-config.exe`, `include/` and `lib/`. `LLVM_COMPRESSION_LIBS` must contain `zlib.lib` and `zstd.lib`. The rule patches private copies of Clang's `Diagnostic.h` and `Module.h` for MSVC compatibility. In LLVM's `ADT/bit.h` it suppresses C4702 only for `countr_zero_constexpr`. The installed SDK and the checker's warning settings are unchanged.
+`WINDOWS_LLVM_SDK` must contain `bin/llvm-config.exe`, `include/` and `lib/`. `LLVM_COMPRESSION_LIBS` must contain `zlib.lib` and `zstd.lib`. The rule patches private copies of Clang's `Diagnostic.h`, `Module.h` and `RecursiveASTVisitor.h` for MSVC compatibility. In LLVM's `ADT/bit.h` it suppresses C4702 only for `countr_zero_constexpr`. The installed SDK and the checker's warning settings are unchanged.
 
 The host uses `/external:W0` and marks the LLVM SDK, built-in directories under `VC/Tools/MSVC` and `Windows Kits`, and dependencies' `system_includes` with `/external:I`. MSVC can search those directories before others in `INCLUDE`. Check the search order if your toolchain overrides a system header. Some optimizer warnings are not controlled by `/external:W0` and can still fail the build.
 
-Host compilation disables `compiler_param_file` so MSVC receives paths containing spaces intact. Keep the include list short enough to fit on the Windows command line. Linking and application builds still use the toolchain defaults.
+Host compilation disables `compiler_param_file` so MSVC receives paths containing spaces intact. Keep the include list short enough to fit on the Windows command line. Linking and application builds still use the toolchain defaults for response files. Only the host reserves 10,000,000 bytes of stack by default (`/STACK:10000000`).
 
 Use an extensionless target name and do not supply `main`. The host compiles its sources with `/std:c++latest`, the release static CRT, no RTTI and no exceptions, even in a debug build of the application. These settings do not propagate to compiled dependencies. When analyzing code that needs Clang's builtin headers, pass `-resource-dir=<SDK>/lib/clang/23` after `--` because the executable is outside the SDK.

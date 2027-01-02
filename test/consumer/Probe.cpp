@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #include <clang-tidy/ClangTidyCheck.h>
 #include <clang-tidy/ClangTidyModule.h>
 #include <clang/AST/Expr.h>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #ifndef NDEBUG
 #error "The LLVM release SDK requires NDEBUG"
 #endif

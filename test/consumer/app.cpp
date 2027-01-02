@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #if __cplusplus != 202002L
 #error "Expected C++20"
 #endif

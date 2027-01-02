@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #include <probe.h>
 
 #include <string_view>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #include "rules_cc/cc/runfiles/runfiles.h"
 
 #if defined(EXPECT_MANIFEST) || defined(_WIN32)

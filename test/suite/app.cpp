@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+
 #include "value.h"
 
 #include <iostream>
